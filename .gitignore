@@ -58,3 +58,6 @@ gcloud-config/
 .vscode/
 *.swp
 *.swo
+
+# Claude Code: preferências pessoais (advisor, permissões locais)
+.claude/settings.local.json
