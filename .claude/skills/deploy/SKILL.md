@@ -1,0 +1,41 @@
+---
+name: deploy
+description: Faz o deploy do job de ingestão (Cloud Run Job) na GCP e verifica de ponta a ponta. Só roda quando o usuário digita /deploy.
+argument-hint: "[mes-de-teste AAAA-MM, padrão 2009-09]"
+disable-model-invocation: true
+---
+
+# Deploy do job de ingestão
+
+Variáveis em `.env` (veja `.env.example`): `GCP_PROJECT`, `GCP_REGION`, `GCS_BUCKET`, `BQ_DATASET`, `JOB_NAME`, `JOB_SA`. O mês de teste é o argumento recebido, ou `2009-09` se não houver.
+
+## 1. Pré-checagem (pare se algo falhar)
+- `git status`: avise se houver mudanças não commitadas.
+- `uv run pytest`, `uv run ruff check .` e `uv run ruff format --check .`
+- `gcloud config get-value project` precisa ser igual a `$GCP_PROJECT`.
+- Se esta for a primeira vez ou houver mudança em IAM ou segredos, sugira rodar `/security-review` antes.
+
+## 2. Mostrar o plano e pedir confirmação
+Liste os comandos exatos que vão rodar e os recursos afetados, e **espere o "ok" do usuário**.
+
+## 3. Deploy
+```bash
+gcloud run jobs deploy "$JOB_NAME" --source . --region "$GCP_REGION" \
+  --service-account "$JOB_SA" \
+  --set-env-vars GCS_BUCKET="$GCS_BUCKET" \
+  --tasks 1 --max-retries 1
+```
+Se houver `cloudbuild.yaml`, use o `gcloud builds submit` no lugar do comando acima.
+
+## 4. Smoke test
+```bash
+gcloud run jobs execute "$JOB_NAME" --region "$GCP_REGION" --args="--inicio,<mes>,--fim,<mes>" --wait
+gcloud logging read "resource.type=cloud_run_job AND resource.labels.job_name=$JOB_NAME" --limit 30 --freshness 15m
+gcloud storage ls -l "gs://$GCS_BUCKET/raw/yellow/year=<AAAA>/month=<MM>/"
+```
+
+## 5. Relatório
+Inclua: a revisão (imagem) implantada, o status da execução, o objeto e o tamanho no GCS, e os erros encontrados no log. Atualize o `docs/roadmap.md`.
+
+## Lições aprendidas
+(atualize depois de cada deploy)
