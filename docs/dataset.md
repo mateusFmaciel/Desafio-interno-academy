@@ -39,8 +39,9 @@ Exploração feita em 2026-11-30, só com metadados remotos (o rodapé do parque
 | `cbd_congestion_fee` | nova em 2025 |
 | `request_source` | nova em 2026 |
 
-## Consequências para o pipeline
-1. **Camada bruta:** guarda o arquivo como veio, um objeto por mês. Carregar no BigQuery com um schema fixo vai falhar em algum mês.
-2. **Staging:** precisa padronizar nomes e tipos por era, com `SAFE_CAST` e `COALESCE` entre `airport_fee` e `Airport_fee`.
-3. **2009–2010:** a regra de corrida válida (LocationID entre 1 e 263) e o join com as zonas não funcionam sem geo. **Decisão em aberto:** fazer um point-in-polygon com `taxi_zones` no BigQuery GIS, ou tratar essa era separadamente ou fora do mart.
-4. **Custo:** são cerca de 32 GB comprimidos. No BigQuery, isso vira bem mais em bytes lógicos. Particione por data de embarque e evite `SELECT *`.
+## Consequências para o pipeline (decididas em `docs/arquitetura.md`)
+1. **Camada bruta (GCS):** um objeto por mês, em `raw/yellow/dt=AAAA-MM-01/`. Arquivos com tipos diferentes quebram a tabela externa do BigQuery (erro `cpp_type`, `INT64` × `DOUBLE`). Por isso a ingestão aplica um **contrato físico em PyArrow**: nomes em minúsculo, um tipo por coluna (o mais largo) e `NULL` nas colunas ausentes. Ela não filtra linhas nem muda valores.
+2. **Silver:** `SAFE_CAST` para os tipos finais, deduplicação e flags de corrida válida. Atenção: no BigQuery, os nomes de coluna não diferenciam maiúsculas de minúsculas. `airport_fee` e `Airport_fee` só convivem porque o contrato já unificou o nome.
+3. **2009–2010:** a regra de corrida válida (LocationID entre 1 e 263) e o join com as zonas não funcionam sem geo. **Decisão:** essas eras ficam em um prefixo separado (`raw/yellow_legacy/`) e entram só no nível 3. Lá se decide entre point-in-polygon (`taxi_zones`, BigQuery GIS) e validade pelas condições 1 a 4.
+4. **Custo:** são cerca de 32 GB comprimidos. No BigQuery, isso vira bem mais em bytes lógicos (cerca de 150 B por linha). O nível 1 carrega só de 2021-01 em diante (cerca de 230 M linhas, cerca de 32 GiB). Filtre pela partição `dt` e evite `SELECT *`.
+5. **Zonas:** a ingestão grava `taxi_zone_lookup.csv` em `raw/misc/`, e a `bronze` lê esse arquivo como tabela externa.
