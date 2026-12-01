@@ -1,13 +1,14 @@
 ---
 name: deploy
 description: Faz o deploy do job de ingestão (Cloud Run Job) na GCP e verifica de ponta a ponta. Só roda quando o usuário digita /deploy.
-argument-hint: "[mes-de-teste AAAA-MM, padrão 2009-09]"
+argument-hint: "[mes-de-teste AAAA-MM, padrão 2022-01]"
 disable-model-invocation: true
 ---
 
 # Deploy do job de ingestão
 
-Variáveis em `.env` (veja `.env.example`): `GCP_PROJECT`, `GCP_REGION`, `GCS_BUCKET`, `BQ_DATASET`, `JOB_NAME`, `JOB_SA`. O mês de teste é o argumento recebido, ou `2009-09` se não houver.
+Variáveis em `.env` (veja `.env.example`): `GCP_PROJECT`, `GCP_REGION`, `GCS_BUCKET`, `JOB_NAME`, `JOB_SA`, `BUILD_SA`. O mês de teste é o argumento recebido, ou `2022-01` se não houver.
+Rode no perfil `gcloud` `eu-restrito` (`docs/claude/iam-ambiente-simulado-dev.md`). A infraestrutura base já existe: não crie recursos além do job.
 
 ## 1. Pré-checagem (pare se algo falhar)
 - `git status`: avise se houver mudanças não commitadas.
@@ -22,6 +23,7 @@ Liste os comandos exatos que vão rodar e os recursos afetados, e **espere o "ok
 ```bash
 gcloud run jobs deploy "$JOB_NAME" --source . --region "$GCP_REGION" \
   --service-account "$JOB_SA" \
+  --build-service-account "$BUILD_SA" \
   --set-env-vars GCS_BUCKET="$GCS_BUCKET" \
   --tasks 1 --max-retries 1
 ```
@@ -31,11 +33,12 @@ Se houver `cloudbuild.yaml`, use o `gcloud builds submit` no lugar do comando ac
 ```bash
 gcloud run jobs execute "$JOB_NAME" --region "$GCP_REGION" --args="--inicio,<mes>,--fim,<mes>" --wait
 gcloud logging read "resource.type=cloud_run_job AND resource.labels.job_name=$JOB_NAME" --limit 30 --freshness 15m
-gcloud storage ls -l "gs://$GCS_BUCKET/raw/yellow/year=<AAAA>/month=<MM>/"
+gcloud storage ls -l "gs://$GCS_BUCKET/raw/yellow/dt=<AAAA>-<MM>-01/"
 ```
 
 ## 5. Relatório
 Inclua: a revisão (imagem) implantada, o status da execução, o objeto e o tamanho no GCS, e os erros encontrados no log. Atualize o `docs/roadmap.md`.
+No **primeiro** deploy, lembre o usuário (perfil `admin-pessoal`) de aplicar o binding da `sa-workflows` no job e a cleanup policy de 2 imagens no Artifact Registry (`docs/claude/iam-comandos-producao.md`, seção 4.5).
 
 ## Lições aprendidas
 (atualize depois de cada deploy)

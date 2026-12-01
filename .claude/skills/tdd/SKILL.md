@@ -30,9 +30,9 @@ def test_mes_nao_publicado_retorna_none():
 # RED: o arquivo baixado vai para o caminho particionado (idempotência)
 def test_destino_particionado():
     storage = FakeStorage()
-    enviar_para_gcs(b"parquet", "2009-09", storage=storage, bucket="b")
+    enviar_para_gcs(b"parquet", "2022-01", storage=storage, bucket="b")
     assert storage.objetos == {
-        "raw/yellow/year=2009/month=09/yellow_tripdata_2009-09.parquet": b"parquet"
+        "raw/yellow/dt=2022-01-01/yellow_tripdata_2022-01.parquet": b"parquet"
     }
 ```
 
