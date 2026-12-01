@@ -17,15 +17,15 @@ LINHAS_POR_LOTE = 128 * 1024
 
 CONTRATO = pa.schema(
     [
-        ("vendorid", pa.int64()),  # INT64 até 2022, INT32 em 2023+
+        ("vendorid", pa.int64()),  # INT64 até 2023-01, INT32 a partir de 2023-02
         ("tpep_pickup_datetime", pa.timestamp("us")),
         ("tpep_dropoff_datetime", pa.timestamp("us")),
-        ("passenger_count", pa.float64()),  # DOUBLE até 2022, INT64 em 2023+
+        ("passenger_count", pa.float64()),  # DOUBLE até 2023-01, INT64 a partir de 2023-02
         ("trip_distance", pa.float64()),
-        ("ratecodeid", pa.float64()),  # DOUBLE até 2022, INT64 em 2023+
-        ("store_and_fwd_flag", pa.string()),  # large_string em 2023+
-        ("pulocationid", pa.int64()),  # INT32 em 2023+
-        ("dolocationid", pa.int64()),  # INT32 em 2023+
+        ("ratecodeid", pa.float64()),  # DOUBLE até 2023-01, INT64 a partir de 2023-02
+        ("store_and_fwd_flag", pa.string()),  # large_string a partir de 2023-02
+        ("pulocationid", pa.int64()),  # INT32 a partir de 2023-02
+        ("dolocationid", pa.int64()),  # INT32 a partir de 2023-02
         ("payment_type", pa.int64()),
         ("fare_amount", pa.float64()),
         ("extra", pa.float64()),
@@ -35,9 +35,9 @@ CONTRATO = pa.schema(
         ("improvement_surcharge", pa.float64()),
         ("total_amount", pa.float64()),
         ("congestion_surcharge", pa.float64()),
-        ("airport_fee", pa.float64()),  # vira Airport_fee em 2023+
-        ("cbd_congestion_fee", pa.float64()),  # nova em 2025
-        ("request_source", pa.string()),  # nova em 2026
+        ("airport_fee", pa.float64()),  # vira Airport_fee a partir de 2023-02
+        ("cbd_congestion_fee", pa.float64()),  # nova em 2025-01
+        ("request_source", pa.string()),  # nova em 2026-06
     ]
 )
 

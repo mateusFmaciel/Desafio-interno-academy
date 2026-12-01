@@ -30,17 +30,20 @@ Exploração feita em 2026-11-30, só com metadados remotos (o rodapé do parque
 
 ### Mudanças de tipo e de nome dentro da era 2011+
 
-| Coluna | Variação observada |
-|---|---|
-| `VendorID`, `PULocationID`, `DOLocationID` | INT64 (até 2022) → INT32 (2023+) |
-| `passenger_count`, `RatecodeID` | INT64 (2011, 2015 e 2023+) e DOUBLE (2019 a 2022) |
-| `congestion_surcharge` | INT32 (2015, nulo, porque a cobrança ainda não existia) → DOUBLE |
-| `airport_fee` | INT32 ou DOUBLE, e o nome vira **`Airport_fee`** em 2023+ |
-| `cbd_congestion_fee` | nova em 2025 |
-| `request_source` | nova em 2026 (`large_string`) |
-| `store_and_fwd_flag` | `string` até 2022 → `large_string` (2023+) |
+De 2011 em diante não há quebra estrutural: só mudam tipos, a caixa de um nome e surgem colunas novas. O contrato PyArrow (`ingestion/contrato.py`) absorve as três.
 
-Os rodapés de 2021-01 a 2026-06 foram conferidos no spike do passo 2 (2026-12-01): os timestamps são µs em todos eles.
+**Janela do nível 1 (2021+), fronteiras exatas** (rodapés dos meses vizinhos conferidos em 2026-12-01):
+
+| Período | Schema |
+|---|---|
+| 2021-01 → 2023-01 | Estável: `VendorID`/`PULocationID`/`DOLocationID` INT64, `passenger_count`/`RatecodeID` DOUBLE, `store_and_fwd_flag` string, `airport_fee` |
+| **2023-02** → | IDs viram **INT32**, `passenger_count`/`RatecodeID` viram **INT64**, `store_and_fwd_flag` vira **large_string** e `airport_fee` vira **`Airport_fee`** |
+| **2025-01** → | Coluna nova **`cbd_congestion_fee`** (DOUBLE) |
+| **2026-06** → | Coluna nova **`request_source`** (large_string) |
+
+**2011–2020 (nível 3), por amostragem, sem fronteiras exatas:** os tipos variam até dentro do mesmo ano. `passenger_count`/`RatecodeID` são INT64 em 2011, 2014, 2015, 2017 e 2018-01, e DOUBLE em 2018-12, 2019 e 2020. `congestion_surcharge` e `airport_fee` vêm com tipo `null` (colunas vazias) em 2014-06 a 2018-12 e DOUBLE em 2011-01 e 2018-01. `airport_fee` volta a ser `null` em 2019–2020. As 14 amostras de 2011 a 2020 passaram pelo contrato sem erro de nome ou tipo (os valores não foram testados).
+
+Os timestamps são µs em todas as amostras, de 2011 a 2026.
 
 ## Consequências para o pipeline (decididas em `docs/arquitetura.md`)
 1. **Camada bruta (GCS):** um objeto por mês, em `raw/yellow/dt=AAAA-MM-01/`. Arquivos com tipos diferentes quebram a tabela externa do BigQuery (erro `cpp_type`, `INT64` × `DOUBLE`). Por isso a ingestão aplica um **contrato físico em PyArrow**: nomes em minúsculo, um tipo por coluna (o mais largo) e `NULL` nas colunas ausentes. Ela não filtra linhas nem muda valores.

@@ -83,16 +83,16 @@ gs://nyc-taxi-lab-dev-raw/
   - Colunas ausentes em meses antigos entram como `NULL` (`cbd_congestion_fee`, `request_source`).
   - Por que isso é necessário: tipos diferentes entre os arquivos quebram o leitor de parquet da tabela externa do BigQuery (erro `cpp_type`).
 
-  Tipos confirmados nos rodapés reais de 2021-01 a 2026-06 (spike do passo 2, em 2026-12-01). O código está em `ingestion/contrato.py`:
+  Tipos confirmados nos rodapés reais de 2021-01 a 2026-06, com as fronteiras exatas de cada mudança (spike do passo 2, em 2026-12-01). Amostras de 2011 a 2020 também são compatíveis; o detalhe está em `docs/dataset.md`. O código está em `ingestion/contrato.py`:
 
   | Colunas | Tipo físico | Variação na origem |
   |---|---|---|
-  | `vendorid`, `pulocationid`, `dolocationid` | INT64 | INT64 até 2022, INT32 de 2023 em diante |
+  | `vendorid`, `pulocationid`, `dolocationid` | INT64 | INT64 até 2023-01, INT32 a partir de 2023-02 |
   | `tpep_pickup_datetime`, `tpep_dropoff_datetime` | TIMESTAMP (µs) | µs em todos os anos verificados |
-  | `passenger_count`, `ratecodeid` | DOUBLE (o `SAFE_CAST` para INT64 acontece na silver) | DOUBLE até 2022, INT64 de 2023 em diante |
-  | `store_and_fwd_flag`, `request_source` | STRING | `large_string` de 2023 em diante; `request_source` só existe a partir de 2026 |
+  | `passenger_count`, `ratecodeid` | DOUBLE (o `SAFE_CAST` para INT64 acontece na silver) | DOUBLE até 2023-01, INT64 a partir de 2023-02 |
+  | `store_and_fwd_flag`, `request_source` | STRING | `large_string` a partir de 2023-02; `request_source` só existe a partir de 2026-06 |
   | `payment_type` | INT64 | estável |
-  | valores e taxas (`fare_amount` … `airport_fee`, `cbd_congestion_fee`) | DOUBLE | `Airport_fee` maiúsculo de 2023 em diante; `cbd_congestion_fee` só a partir de 2025 |
+  | valores e taxas (`fare_amount` … `airport_fee`, `cbd_congestion_fee`) | DOUBLE | `Airport_fee` maiúsculo a partir de 2023-02; `cbd_congestion_fee` só a partir de 2025-01 |
 
   Uma coluna que não está no contrato faz a ingestão **falhar** (em vez de ser descartada): assim, uma mudança da TLC aparece no log, e o contrato é atualizado de propósito.
 
