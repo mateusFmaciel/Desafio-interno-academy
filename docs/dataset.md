@@ -32,12 +32,15 @@ Exploração feita em 2026-11-30, só com metadados remotos (o rodapé do parque
 
 | Coluna | Variação observada |
 |---|---|
-| `VendorID`, `PULocationID`, `DOLocationID` | INT64 (até 2023) → INT32 (2025+) |
-| `passenger_count`, `RatecodeID` | INT64 (2011, 2015, 2025) e DOUBLE (2019, 2023) |
+| `VendorID`, `PULocationID`, `DOLocationID` | INT64 (até 2022) → INT32 (2023+) |
+| `passenger_count`, `RatecodeID` | INT64 (2011, 2015 e 2023+) e DOUBLE (2019 a 2022) |
 | `congestion_surcharge` | INT32 (2015, nulo, porque a cobrança ainda não existia) → DOUBLE |
-| `airport_fee` | INT32 ou DOUBLE, e o nome vira **`Airport_fee`** em 2025+ |
+| `airport_fee` | INT32 ou DOUBLE, e o nome vira **`Airport_fee`** em 2023+ |
 | `cbd_congestion_fee` | nova em 2025 |
-| `request_source` | nova em 2026 |
+| `request_source` | nova em 2026 (`large_string`) |
+| `store_and_fwd_flag` | `string` até 2022 → `large_string` (2023+) |
+
+Os rodapés de 2021-01 a 2026-06 foram conferidos no spike do passo 2 (2026-12-01): os timestamps são µs em todos eles.
 
 ## Consequências para o pipeline (decididas em `docs/arquitetura.md`)
 1. **Camada bruta (GCS):** um objeto por mês, em `raw/yellow/dt=AAAA-MM-01/`. Arquivos com tipos diferentes quebram a tabela externa do BigQuery (erro `cpp_type`, `INT64` × `DOUBLE`). Por isso a ingestão aplica um **contrato físico em PyArrow**: nomes em minúsculo, um tipo por coluna (o mais largo) e `NULL` nas colunas ausentes. Ela não filtra linhas nem muda valores.

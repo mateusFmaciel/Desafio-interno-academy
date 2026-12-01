@@ -83,17 +83,18 @@ gs://nyc-taxi-lab-dev-raw/
   - Colunas ausentes em meses antigos entram como `NULL` (`cbd_congestion_fee`, `request_source`).
   - Por que isso é necessário: tipos diferentes entre os arquivos quebram o leitor de parquet da tabela externa do BigQuery (erro `cpp_type`).
 
-  Proposta de tipos. O passo 2 confirma com os footers reais de 2021 a 2026:
+  Tipos confirmados nos rodapés reais de 2021-01 a 2026-06 (spike do passo 2, em 2026-12-01). O código está em `ingestion/contrato.py`:
 
-  | Colunas | Tipo físico |
-  |---|---|
-  | `vendorid`, `pulocationid`, `dolocationid` | INT64 |
-  | `tpep_pickup_datetime`, `tpep_dropoff_datetime` | TIMESTAMP (µs) |
-  | `passenger_count`, `ratecodeid` | DOUBLE (o `SAFE_CAST` para INT64 acontece na silver) |
-  | `store_and_fwd_flag` | STRING |
-  | `payment_type` | INT64 |
-  | valores e taxas (`fare_amount` … `airport_fee`, `cbd_congestion_fee`) | DOUBLE |
-  | `request_source` | a confirmar no footer de 2026 |
+  | Colunas | Tipo físico | Variação na origem |
+  |---|---|---|
+  | `vendorid`, `pulocationid`, `dolocationid` | INT64 | INT64 até 2022, INT32 de 2023 em diante |
+  | `tpep_pickup_datetime`, `tpep_dropoff_datetime` | TIMESTAMP (µs) | µs em todos os anos verificados |
+  | `passenger_count`, `ratecodeid` | DOUBLE (o `SAFE_CAST` para INT64 acontece na silver) | DOUBLE até 2022, INT64 de 2023 em diante |
+  | `store_and_fwd_flag`, `request_source` | STRING | `large_string` de 2023 em diante; `request_source` só existe a partir de 2026 |
+  | `payment_type` | INT64 | estável |
+  | valores e taxas (`fare_amount` … `airport_fee`, `cbd_congestion_fee`) | DOUBLE | `Airport_fee` maiúsculo de 2023 em diante; `cbd_congestion_fee` só a partir de 2025 |
+
+  Uma coluna que não está no contrato faz a ingestão **falhar** (em vez de ser descartada): assim, uma mudança da TLC aparece no log, e o contrato é atualizado de propósito.
 
 - **Zonas:** o mesmo job grava `raw/misc/taxi_zone_lookup.csv`, de forma idempotente.
 - **Saída:** logs JSON no stdout, que o Cloud Logging coleta sozinho.
@@ -142,7 +143,6 @@ gs://nyc-taxi-lab-dev-raw/
 **Atenção à cota de 50 GiB/dia:** o backfill completo da silver lê cerca de 30 GiB da bronze, e a gold ainda lê a silver em seguida. As duas coisas no mesmo dia podem esbarrar na cota. Rode o backfill da silver em lotes (por ano, por exemplo) e a gold depois, sempre com o dry-run informado antes. Em tabela externa, o dry-run pode mostrar 0 B, então o filtro em `dt` é obrigatório.
 
 ## 10. Pendências
-- O tipo de `request_source` e a confirmação da tabela de tipos (passo 2).
 - A estratégia incremental no Dataform (passo 6).
 - A frequência do cron (passo 9).
 - O acesso do Dataform ao Git: compilar a partir da `main` exige um repositório Dataform ligado ao GitHub, com token no Secret Manager (API ainda não habilitada) e `roles/secretmanager.secretAccessor` para o Dataform Service Agent. Isso ainda não está no `docs/iam.md`. A alternativa é compilar a partir de um workspace. Decidir no passo 6.
