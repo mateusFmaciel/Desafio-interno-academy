@@ -61,3 +61,6 @@ gcloud-config/
 
 # Claude Code: preferências pessoais (advisor, permissões locais)
 .claude/settings.local.json
+
+# Saída padrão do destino local da ingestão (python -m ingestion --destino local)
+dados/
