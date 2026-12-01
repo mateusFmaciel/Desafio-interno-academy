@@ -12,7 +12,7 @@
 | Terminou de implementar | `code-reviewer` ou `/code-review` | "revise o que mudou" |
 | Mexeu em IAM, Docker ou segredos | `/security-review` | |
 | Vai declarar algo pronto | skill `revisar-entrega` | "revise a entrega" |
-| Deploy | `/deploy` | `/deploy 2009-09` |
+| Deploy | `/deploy` | `/deploy 2022-01` |
 | Mesma tarefa, contexto passando de cerca de 60% (`/context`) | `/compact mantenha: …` | |
 | Trocou de etapa ou de assunto, ou o Claude está confuso | `/handoff`, depois `/clear` | |
 | MCP | Ainda não usado. Só se a etapa 4 exigir explorar muitas tabelas | |
@@ -72,7 +72,7 @@ claude --agent orquestrador
 Depois, defina o objetivo **com uma prova que apareça na tela**:
 ```
 /goal fase 1 do docs/roadmap.md pronta: `uv run pytest` passa, `uv run ruff check .` limpo e
-`uv run python -m ingestion --inicio 2009-09 --fim 2009-09 --destino local` mostra o arquivo salvo. Ou pare após 25 turnos.
+`uv run python -m ingestion --inicio 2022-01 --fim 2022-01 --destino local` mostra o arquivo salvo. Ou pare após 25 turnos.
 ```
 **Como funciona:**
 - O orquestrador (Opus) quebra a fase em tarefas, chama vários `executor` (Sonnet) **em paralelo**, confere cada entrega rodando os comandos e devolve o que falhou.

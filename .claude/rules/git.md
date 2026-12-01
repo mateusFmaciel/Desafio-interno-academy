@@ -15,3 +15,6 @@ Sem `paths:`, então vale em toda sessão.
 ## Branches
 - Nada direto na `main`. Use `<tipo>/<descricao-com-hifens>`, por exemplo `feat/ingestao-local`.
 - Só commite ou faça push quando o usuário pedir, e com os testes e o lint passando.
+
+## Procedimento
+Para commitar, use a skill `commitar`: ela agrupa as mudanças em branches e commits, mostra o plano e roda os checks.

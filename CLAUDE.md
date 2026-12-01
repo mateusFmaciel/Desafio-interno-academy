@@ -6,20 +6,21 @@ Pipeline de engenharia de dados na GCP com os dados Yellow Taxi da TLC (NYC), de
 É um desafio interno de treinamento. O "cliente" é quem propôs o desafio, e o projeto termina numa apresentação.
 O dono do projeto é engenheiro de dados e está aprendendo GCP, CI/CD e o workflow do Claude Code. Explique o *porquê* das mudanças, em português.
 
-## Arquitetura (definida; não rediscutir sem o usuário pedir)
-Dados TLC → **Cloud Run Job** (ingestão em Python) → **GCS** (bruto) → **BigQuery** (DW, transformações no **Dataform**) → **Data Studio/Looker**.
-Orquestração: **Cloud Workflows + Cloud Scheduler**. Observabilidade: Cloud Logging/Monitoring. Extras fora do entregável principal: GitHub Actions e Cloud Build.
+## Arquitetura (definida em `docs/arquitetura.md`; não rediscutir sem o usuário pedir)
+Dados TLC → **Cloud Run Job** (Python + PyArrow) → **GCS** (bruto com contrato físico, `raw/yellow/dt=AAAA-MM-01/`) → **BigQuery** medallion `bronze` → `silver` → `gold` (transformações no **Dataform**) → **Looker Studio**.
+Orquestração: **Cloud Workflows + Cloud Scheduler**. Observabilidade: Cloud Logging. Região `us-central1`. Dev: projeto `nyc-taxi-lab-dev`, **já provisionado (não rode setup)**.
+**Nível 1** (MVP): janela **2021-01+**, com validação em 2022-01. Nível 2: Cloud Build. Nível 3: 2020 → 2011 e depois o legado 2009–2010 (em `raw/yellow_legacy/`).
 
 | Pasta | Conteúdo |
 |---|---|
-| `ingestion/` | Python do Cloud Run Job (baixar parquet → GCS) |
-| `transformations/` | Dataform (SQLX) e SQL do BigQuery |
+| `ingestion/` | Python do Cloud Run Job (baixar parquet → contrato PyArrow → GCS) |
+| `transformations/` | Dataform (SQLX) |
 | `scheduling/` | Workflow e Scheduler |
-| `tests/` | pytest |
-| `docs/` | `roadmap.md` (fases), `dataset.md` (schemas e armadilhas), `workflow-claude.md` (como trabalhar com agentes), `contexto/` (enunciado, desafio SQL e dicionário de dados) |
+| `tests/` | pytest (e o gabarito DuckDB de 2022-01) |
+| `docs/` | `arquitetura.md`, `roadmap.md` (fases e a ordem dos passos), `dataset.md` (schemas e armadilhas), `iam.md` + `iam-gcloud.md` (permissões), `claude/` (contexto de IAM e do ambiente dev), `workflow-claude.md`, `contexto/` (enunciado, desafio SQL e dicionário) |
 | `memoria/` | `estado.md` (onde paramos, injetado no início da sessão) e `aprendizados.md` (lições) |
 
-**Antes de mexer na ingestão ou no SQL, leia `docs/dataset.md`.** Há 3 eras de schema, e 2009 e 2010 não têm LocationID.
+**Antes de mexer na ingestão ou no SQL, leia `docs/dataset.md` e `docs/arquitetura.md`.** Há 3 eras de schema, os tipos variam dentro de 2011+, e 2009–2010 não têm LocationID.
 
 ## Comandos
 - Instalar: `uv sync` (rode tudo via `uv run`)
@@ -30,7 +31,8 @@ Orquestração: **Cloud Workflows + Cloud Scheduler**. Observabilidade: Cloud Lo
 ## Convenções
 - TDD (skill `tdd`): primeiro um teste falhando. Testes nunca tocam a GCP ou a internet real. Os clients (HTTP, `storage.Client`, `bigquery.Client`) são injetáveis.
 - Ingestão idempotente: rodar o mesmo mês duas vezes não duplica dados. O período vem por argumento ou variável de ambiente.
-- Configuração por variável de ambiente (`.env.example`). Credenciais nunca vão no código: use ADC (`gcloud auth application-default login`).
+- Configuração por variável de ambiente (`.env.example`). Credenciais nunca vão no código, e nunca há chave JSON: o ADC local usa impersonation (`gcloud auth application-default login --impersonate-service-account=sa-ingestao@...`, ver `docs/claude/iam-ambiente-simulado-dev.md`).
+- Dependências: na produção, só `pyarrow` (sem polars). `duckdb` fica só no grupo `--dev`, para o gabarito.
 - Nomes de domínio em português são permitidos. As colunas seguem o dicionário da TLC.
 
 ## GCP: segurança e custo (conta pessoal, com cartão)
@@ -43,3 +45,4 @@ Orquestração: **Cloud Workflows + Cloud Scheduler**. Observabilidade: Cloud Lo
 - Depois de implementar: subagente `code-reviewer`. Antes de dizer que terminou: skill `revisar-entrega`.
 - Ao trocar de fase ou de assunto: `/handoff` e depois `/clear`.
 - Erro repetido 2 vezes vira regra em `.claude/rules/`. Procedimento repetido 3 vezes vira skill.
+- O Antigravity (`GEMINI.md`) é o arquiteto e auditor de IAM e custo. As decisões dele chegam por `memoria/` e `docs/`. Mudança em IAM, Workflow ou deploy passa pelo subagente `iam-reviewer`.
