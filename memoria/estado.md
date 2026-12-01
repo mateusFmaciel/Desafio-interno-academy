@@ -1,7 +1,7 @@
 # Estado
 
 - **Atualizado em:** 2026-12-01, branch `feat/ingestao-local` (**PR ainda não aberto**).
-- **Fase atual:** etapa 4. **Passos 3 (ingestão sem contrato), 4 (2022 no GCS) e 5 (Cloud Run Job implantado e executado) feitos** pelo usuário. Próximo: **passo 6, `LOAD DATA` de 2022 no BigQuery** (`docs/roadmap.md`).
+- **Fase atual:** etapa 4. **Passos 3, 4 (2022 no GCS), 5 (Cloud Run Job implantado), 6 (`LOAD DATA` 2022 no BigQuery) e casca do Dataform (repositório + `sa-dataform` + `smoke_2022_01` na `main` interna) concluídos** pelo usuário. Próximo: fechar PR da ingestão → **passo 7 (gabarito DuckDB local de 2022-01)** → **passo 8 e 9 (Dataform `silver`/`gold` + Stored Procedure mensal na `bronze`)** (`docs/roadmap.md`).
 
 ## Mudança de plano (decisão do usuário, 2026-12-01)
 - **O Cloud Run Job só ingere.** O parquet vai para o bucket byte a byte como a TLC publica (o layout `raw/yellow/dt=AAAA-MM-01/` não mudou). `ingestion/contrato.py` e o `pyarrow` saíram (o pyarrow pode voltar no futuro, se o usuário pedir).
@@ -35,8 +35,14 @@
 - Testes opcionais: retry em `httpx.TransportError` (rede caindo no meio do stream).
 
 ## Pendências fora da ingestão (retomar no passo indicado)
+- **Mapa das zonas (shapefile):** entrou no planejamento (`docs/roadmap.md`, "Planejado: mapa das zonas"). O usuário pediu para **não criar nada** sobre isso por enquanto. Lookup e shapefile são estáticos (carga única).
 - **`.env.example` (passo 0, bloqueia o passo 4):** ainda tem `BQ_DATASET` e faltam `JOB_SA`, `BUILD_SA`, `DATAFORM_REPO`, `WORKFLOW_NAME` e as variáveis da ingestão (`INGESTAO_INICIO`, `INGESTAO_FIM`, `INGESTAO_DESTINO`, `INGESTAO_RAIZ_LOCAL`, `GCS_BUCKET`). A leitura é bloqueada para o Claude (regra deny `Read(./.env.*)`), então o usuário aplica à mão.
-- **Dataform e Git (passo 8):** repositório ligado ao GitHub (token no Secret Manager + `roles/secretmanager.secretAccessor` para o Dataform Service Agent) ou workspace. Ainda não está no `docs/iam.md`.
+- **Dataform, Contrato de Tipos e Orquestração Híbrida (decisão consolidada em 2026-12-01):**
+  - **Git interno nativo da GCP** (sem GitHub remoto e sem Secret Manager): repositório já criado, testado sob `sa-dataform` (*Strict Act-As* validado com `smoke_2022_01`) e promovido para a branch interna `main` (`"gitCommitish": "main"`). Código-fonte também fica versionado localmente em `transformations/`.
+  - **Stored Procedure mensal na `bronze` (Passo 9):** acionada por `operation` do Dataform para o intervalo `[data_inicio, data_fim]` — faz `LOAD DATA OVERWRITE` de 1 mês por vez em staging efêmera, lê `bronze.INFORMATION_SCHEMA.COLUMNS` e faz `DELETE` por `dt` + `INSERT … SELECT SAFE_CAST(...)` para o schema canônico.
+  - **Cloud Workflows híbrido (`scheduling/pipeline.yaml`, Passo 11):** centraliza a janela `[data_inicio, data_fim]`. Se disparado vazio `{}` (Scheduler), chama o Job **sem overrides** (preservando `exigir_publicados=False` da janela móvel em `cli.py`) e passa a janela de 5 meses ao Dataform; se disparado manual `{"inicio", "fim"}` (backfill), injeta `INGESTAO_INICIO`/`INGESTAO_FIM` via `containerOverrides` no Job e repassa a mesma janela em `codeCompilationConfig.vars` ao Dataform, aguardando polling até `SUCCEEDED`. IAM da `sa-workflows` atualizado nos docs para `roles/run.jobsExecutorWithOverrides` + `roles/run.viewer` + `actAs` em `sa-ingestao` e `sa-dataform`.
+  - **Assertions seguras em custo e bloqueantes:** `dependOnDependencyAssertions: true` nas tabelas da `gold`; assertions built-in apenas na `gold`, e `type: "assertion"` sempre filtrando `dt` na `bronze`/`silver` (proteção dos 50 GiB/dia).
+  - **Looker Studio:** credencial do próprio desenvolvedor (sem `sa-bi-reader`). Especificação atualizada em `docs/requisicao-iam-corporativo.md`.
 - **Etapa 2, antes da apresentação:** acesso do colega (cliente), só leitura ou revisão, e o hook `guard-iam.sh`.
 - **Frequência do cron (passo 12):** semanal ou quinzenal.
 - **Build/Deploy do Cloud Run Job (passo 5 → passo 14):** `gcloud run jobs deploy --source . --build-service-account` (GA e beta) não é reconhecida no `gcloud` do ambiente atual, e `gcloud builds submit --tag` falha com 403 no bucket padrão de logs (`*.cloudbuild-logs.googleusercontent.com`) porque `sa-cloudbuild` só tem `roles/logging.logWriter`. **Portanto, sempre será necessário usar um `cloudbuild-tmp.yaml` temporário (`options: { logging: CLOUD_LOGGING_ONLY }`) + `--gcs-source-staging-dir` + `gcloud run jobs deploy --image ...` até criarmos o `cloudbuild.yaml` definitivo (passo 14).**
