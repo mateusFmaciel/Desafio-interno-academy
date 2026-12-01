@@ -1,0 +1,41 @@
+# CI: lint, formatação e testes em cada PR e em cada push na main.
+# Não usa credenciais da GCP: os testes nunca tocam a nuvem nem a internet.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Cancela só execuções antigas de PR. Na main, todo push precisa do seu próprio resultado.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Instalar dependências (falha se o uv.lock estiver desatualizado)
+        run: uv sync --locked
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Formatação
+        run: uv run ruff format --check .
+
+      - name: Testes
+        # O pytest sai com código 5 quando não encontra nenhum teste. Isso é aceito só
+        # até a ingestão ter testes (passo 2 do roadmap). Depois, remova o "|| ...".
+        run: uv run pytest || [ $? -eq 5 ]
