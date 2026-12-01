@@ -47,7 +47,7 @@ def resolver_periodo(inicio: str | None, fim: str | None, hoje: date) -> list[da
 
 def main(argv: list[str] | None = None) -> int:
     args = ler_argumentos(argv)
-    hoje = date.today()  # uma vez só: a janela e o "mês recente" usam o mesmo dia
+    hoje = date.today()  # uma vez só: a janela não muda se o job virar o dia
     try:
         meses = resolver_periodo(args.inicio, args.fim, hoje=hoje)
     except ValueError as erro:
@@ -61,5 +61,14 @@ def main(argv: list[str] | None = None) -> int:
     else:
         destino = DestinoLocal(Path(args.raiz_local))
 
+    # Período informado à mão: um mês que não existe no site é erro (o job falha antes
+    # de baixar). Janela móvel agendada: o mês recente pode só não ter sido publicado.
+    exigir_publicados = args.inicio is not None
     with httpx.Client(timeout=TIMEOUT, follow_redirects=True) as http:
-        return executar(meses, http=http, destino=destino, hoje=hoje, zonas=not args.sem_zonas)
+        return executar(
+            meses,
+            http=http,
+            destino=destino,
+            exigir_publicados=exigir_publicados,
+            zonas=not args.sem_zonas,
+        )

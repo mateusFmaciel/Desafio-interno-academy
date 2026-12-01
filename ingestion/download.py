@@ -1,8 +1,8 @@
-"""Download em streaming com retry e backoff exponencial.
+"""Download em streaming e conferência de existência na TLC, com retry e backoff.
 
 O CloudFront da TLC responde 403 tanto para "mês não publicado" quanto para rate limit.
-Por isso o 403 entra no retry: se ele persistir, quem decide o que fazer é o chamador
-(`NaoPublicado`), porque só ele sabe se o mês é recente.
+Por isso o 403 entra no retry: só um 403 que persiste depois de todas as tentativas
+quer dizer que o arquivo não existe no site.
 """
 
 import time
@@ -14,15 +14,12 @@ import httpx
 from ingestion.log import log
 
 RETENTAVEIS = {403, 429, 500, 502, 503, 504}
+AUSENTE = {403, 404}  # o CloudFront responde 403 (não 404) para arquivo inexistente
 TAMANHO_BLOCO = 1024 * 1024
 
 
 class ErroDownload(Exception):
     """Falha real: o job deve sair com exit code diferente de 0."""
-
-
-class NaoPublicado(ErroDownload):
-    """403 que persistiu depois de todas as tentativas."""
 
 
 def baixar(
@@ -34,26 +31,66 @@ def baixar(
     esperar: Callable[[float], None] = time.sleep,
 ) -> None:
     """Grava `url` em `arquivo`, em blocos de 1 MiB, sem carregar o arquivo na memória."""
+    status = _requisitar(
+        "GET", url, http, tentativas, espera_base, esperar, ao_receber=lambda r: _gravar(r, arquivo)
+    )
+    if status != 200:
+        raise ErroDownload(f"download de {url} falhou: {status}")
+
+
+def existe_na_origem(
+    url: str,
+    http: httpx.Client,
+    tentativas: int = 5,
+    espera_base: float = 2.0,
+    esperar: Callable[[float], None] = time.sleep,
+) -> bool:
+    """Confere com HEAD (sem baixar) se a TLC publicou `url`.
+
+    403/404 persistente: não existe. Outro erro (5xx, rede): `ErroDownload`, porque
+    "não deu para conferir" não é o mesmo que "não existe".
+    """
+    status = _requisitar("HEAD", url, http, tentativas, espera_base, esperar)
+    if status == 200:
+        return True
+    if status in AUSENTE:
+        return False
+    raise ErroDownload(f"não foi possível conferir {url}: {status}")
+
+
+def _requisitar(
+    metodo: str,
+    url: str,
+    http: httpx.Client,
+    tentativas: int,
+    espera_base: float,
+    esperar: Callable[[float], None],
+    ao_receber: Callable[[httpx.Response], None] | None = None,
+) -> int | str | None:
+    """Repete a requisição enquanto a falha for passageira e devolve o último status.
+
+    Com 200, chama `ao_receber` ainda dentro do stream (é onde o download grava o corpo).
+    Uma falha de rede no meio da gravação também entra no retry.
+    """
     ultimo: int | str | None = None
     for tentativa in range(tentativas):
         if tentativa:
             espera = espera_base * 2 ** (tentativa - 1)
-            log("WARNING", "nova tentativa de download", url=url, motivo=ultimo, espera_s=espera)
+            log("WARNING", "nova tentativa", metodo=metodo, url=url, motivo=ultimo, espera_s=espera)
             esperar(espera)
         try:
-            with http.stream("GET", url) as resposta:
+            with http.stream(metodo, url) as resposta:
                 if resposta.status_code == 200:
-                    _gravar(resposta, arquivo)
-                    return
+                    if ao_receber is not None:
+                        ao_receber(resposta)
+                    return 200
                 ultimo = resposta.status_code
         except httpx.TransportError as erro:  # rede instável: conexão caiu no meio, timeout
             ultimo = repr(erro)
             continue
         if ultimo not in RETENTAVEIS:
-            raise ErroDownload(f"HTTP {ultimo} em {url}")
-    if ultimo == 403:
-        raise NaoPublicado(f"HTTP 403 persistente em {url}")
-    raise ErroDownload(f"{url} falhou após {tentativas} tentativas: {ultimo}")
+            return ultimo
+    return ultimo
 
 
 def _gravar(resposta: httpx.Response, arquivo: Path) -> None:

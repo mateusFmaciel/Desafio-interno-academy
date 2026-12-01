@@ -40,8 +40,3 @@ def janela_movel(hoje: date, n: int = MESES_JANELA) -> list[date]:
     """
     atual = hoje.replace(day=1)
     return intervalo(somar_meses(atual, -n), somar_meses(atual, -1))
-
-
-def eh_recente(mes: date, hoje: date, n: int = MESES_JANELA) -> bool:
-    """Mês dentro da janela móvel (ou depois dela): um 403 nele quer dizer "não publicado"."""
-    return mes >= somar_meses(hoje.replace(day=1), -n)
