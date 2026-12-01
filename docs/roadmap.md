@@ -38,25 +38,35 @@ Os passos 0, 1, 13 (dashboard, que é trabalho visual) e 14 são feitos em sess�
 
 | # | Passo | Arquivos | GCP? | Pronto (prova) |
 |---|---|---|---|---|
-| [ ] 0 | Alinhar a documentação à arquitetura (`CLAUDE.md`, `docs/`, rules, `.env.example`). A infraestrutura já está provisionada | `docs/arquitetura.md`, `.env.example` | não | os docs não citam mais `raw/staging/trusted/marts` nem `year=/month=`, e o `.env.example` tem as variáveis de `docs/arquitetura.md` (**falta só ele**) |
+| [x] 0 | Alinhar a documentação à arquitetura (`CLAUDE.md`, `docs/`, rules, `.env.example`). A infraestrutura já está provisionada | `docs/arquitetura.md`, `.env.example` | não | os docs não citam mais `raw/staging/trusted/marts` nem `year=/month=`, e o `.env.example` tem as variáveis de `docs/arquitetura.md` |
 | [x] 1 | CI no GitHub | `.github/workflows/ci.yml` | não | check verde no PR |
 | [x] 2 | Ingestão **local** com TDD: período e janela móvel de 5 meses, URL, download em streaming com retry, 403, caminho `dt=AAAA-MM-01` e zonas. Remove a tolerância a "nenhum teste" do CI | `ingestion/`, `tests/` | não | `uv run python -m ingestion --inicio 2022-01 --fim 2022-01 --destino local` gera o arquivo |
 | [x] 3 | **Ingestão sem contrato**: cópia fiel do parquet, pré-checagem com `HEAD` (período informado à mão falha antes de baixar se um mês não existe no site; janela móvel tolera "não publicado"), remove `pyarrow` e `contrato.py`. `Dockerfile` + `.gcloudignore` | `ingestion/`, `tests/`, `Dockerfile` | não | 20 testes passando. Smoke: 2026-11/12 → exit 1 sem gravar; 2022-01 gravado com o tamanho do `Content-Length`; a imagem roda local |
 | [x] 4 | **Baseline 2022 (1/3):** 2022 para o GCS (feito com 2022-01 → 2022-12) (`--destino gcs`), rodado local com ADC impersonando a `sa-ingestao` | nenhum código novo | sim | `gcloud storage ls -l gs://$GCS_BUCKET/raw/yellow/` com 6 meses e `raw/misc/taxi_zone_lookup.csv` |
 | [x] 5 | **Baseline 2022 (2/3):** Cloud Run Job via `/deploy` (+ binding da `sa-workflows` no job e cleanup policy do Artifact Registry), executado com 2022-01 → 2022-12. Até o passo 14, o build usa o contorno da skill `/deploy` (lições aprendidas) | `Dockerfile` | sim | execução com sucesso em `gcloud run jobs executions list`, logs JSON com 6 meses "já existe" e 6 "gravado" |
-| [ ] 6 | **Baseline 2022 (3/3):** `LOAD DATA` de 2022 na `bronze.yellow_viagens` | `sql/bronze_yellow_2022.sql` | sim | dry-run informado; 12 partições `dt`; 2022-01 = **2.463.931** linhas e os demais meses = `num_rows` do rodapé |
+| [x] 6 | **Baseline 2022 (3/3):** `LOAD DATA` de 2022 na `bronze.yellow_viagens` | `sql/bronze_yellow_2022.sql` | sim | dry-run informado; 12 partições `dt`; 2022-01 = **2.463.931** linhas e os demais meses = `num_rows` do rodapé |
 | [ ] 7 | Gabarito local: Q1–Q9 no DuckDB sobre 2022-01 (`uv add --dev duckdb`) | `tests/gabarito/` | não | arquivo com os resultados esperados |
-| [ ] 8 | Dataform só com 2022-01: o load da `bronze` vira `operation`, depois `silver` → `gold` + assertions. Antes, decidir entre repositório ligado ao GitHub (token no Secret Manager + `secretAccessor` para o Dataform Service Agent, binding feito pelo usuário) e workspace. Hook novo: `dataform compile` ao editar `.sqlx` | `transformations/` | sim | compilação e assertions passam, e **Q1–Q9 batem com o gabarito do passo 7** |
-| [ ] 9 | **Contrato de tipos no SQL para 2021+:** staging por mês com o schema do arquivo + `INSERT … SELECT CAST(...)` para o schema canônico (`docs/arquitetura.md`, seção 6) | `transformations/` | sim | 2022-12, 2023-02 e 2025-01 entram na `bronze` com o mesmo schema e o `COUNT(*)` igual ao rodapé |
-| [ ] 10 | **Backfill 2021-01 → último mês publicado**: o mesmo job com `--inicio/--fim`, depois a bronze, a silver em lotes e a gold (cota de 50 GiB/dia) | nenhum código novo no job | sim | por `dt`: linhas da bronze = `num_rows` do footer de cada arquivo, e silver = bronze − duplicatas removidas (Q5), com dry-run informado antes |
-| [ ] 11 | Workflow: job (aguarda) → compila e invoca o Dataform (aguarda), com `try/retry` | `scheduling/pipeline.yaml` | sim | `gcloud workflows run` manual com sucesso |
+| [ ] 8 | Dataform só com 2022-01 (repositório Git interno `nyc-taxi-dataform` já criado e validado com `sa-dataform`): `silver` incremental por `dt` → `gold` (`dependOnDependencyAssertions: true`) + assertions filtradas por `dt`. Hook novo: `dataform compile` ao editar `.sqlx` | `transformations/` | sim | compilação e assertions passam, e **Q1–Q9 batem com o gabarito do passo 7** |
+| [ ] 9 | **Contrato de tipos no SQL para 2021+:** *Stored Procedure* mensal acionada por `operation` do Dataform (`LOAD DATA OVERWRITE` em staging efêmera + `INFORMATION_SCHEMA.COLUMNS` + `DELETE` por `dt` + `INSERT … SELECT SAFE_CAST(...)` para o schema canônico, seção 6 de `docs/arquitetura.md`) | `transformations/` | sim | 2022-12, 2023-02 e 2025-01 entram na `bronze` com o mesmo schema e o `COUNT(*)` igual ao rodapé |
+| [ ] 10 | **Backfill 2021-01 → último mês publicado**: via Workflow (ou manual) em lotes por ano para respeitar a cota de 50 GiB/dia | nenhum código novo no job | sim | por `dt`: linhas da bronze = `num_rows` do footer de cada arquivo, e silver = bronze − duplicatas removidas (Q5), com dry-run informado antes |
+| [ ] 11 | Workflow híbrido (`[data_inicio, data_fim]`): `{}` agendado chama o job sem overrides + Dataform na janela móvel; `{"inicio", "fim"}` manual usa `containerOverrides` no job + `vars` no Dataform, aguardando polling até `SUCCEEDED`, com `try/retry` | `scheduling/pipeline.yaml` | sim | `gcloud workflows run` manual (vazio e parametrizado) com sucesso |
 | [ ] 12 | Scheduler: cron OIDC com a `sa-scheduler` | `scheduling/scheduler.sh` | sim | `gcloud scheduler jobs run` dispara o Workflow, e ele termina com sucesso |
 | [ ] 13 | Dashboard no Looker Studio sobre a `gold` | — | sim | relatório publicado |
 | [ ] 14 | Nível 2: `cloudbuild.yaml` + trigger | `cloudbuild.yaml` | sim | um merge na `main` atualiza o job |
+
+## Planejado: mapa das zonas (shapefile da TLC)
+Só planejamento (decisão do usuário, 2026-12-01): **nada é criado antes de chegar a vez**. Entra depois do dashboard básico (passo 13), como evolução dele.
+- **O que é:** `taxi_zones.zip` da TLC, com o polígono de cada uma das 263 zonas. Como o lookup, é um dado **estático** (carga única; recarrega só se a TLC mudar as zonas).
+- **Por que fica fora do job e do SQL:** o BigQuery não lê shapefile, e o arquivo vem em EPSG:2263 (pés, plano de NY). Converter para GeoJSON em WGS84 (EPSG:4326) exige GDAL/`geopandas`, e esse é o caso "tratamento complexo demais para o BigQuery" previsto pelo usuário. Como o dado é estático, basta um **script único**, não um Cloud Run Job recorrente.
+- **Passos previstos:**
+  - [ ] Script de conversão: baixar o zip → reprojetar para EPSG:4326 → GeoJSON em `raw/misc/` (a ferramenta será decidida na hora).
+  - [ ] `bq load` para `bronze.taxi_zones (LocationID, geom GEOGRAPHY)`, com `ST_SIMPLIFY` se os polígonos pesarem no mapa.
+  - [ ] Gold com a métrica por zona + polígono, e um mapa de áreas preenchidas (Google Maps) no Looker Studio.
+- **Reuso no nível 3:** os mesmos polígonos permitem o point-in-polygon (`ST_CONTAINS`) para dar `LocationID` às corridas de 2009–2010.
 
 ## Etapa 5: Apresentação
 - [ ] Arquitetura, decisões, custos e perguntas sobre Python, Cloud Run, BigQuery e Logging
 
 ## Depois do MVP: nível 3
 - [ ] Ampliar a janela de 2020 até 2011 (`data_inicio` no Dataform + backfill)
-- [ ] Legado 2009–2010 (`raw/yellow_legacy/`): tradução do schema e decisão sobre LocationID (GIS ou validade pelas condições 1 a 4)
+- [ ] Legado 2009–2010 (`raw/yellow_legacy/`): tradução do schema e decisão sobre LocationID (GIS com os polígonos do shapefile, ou validade pelas condições 1 a 4)

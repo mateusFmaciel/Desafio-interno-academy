@@ -49,8 +49,8 @@ A validação do nível 1 usa **2022-01**: Q1–Q9 no BigQuery precisam bater co
 | Artifact Registry | `cloud-run-source-deploy` (cleanup policy: as 2 últimas imagens) | criado, a policy entra no primeiro deploy |
 | Datasets BigQuery | `bronze`, `silver`, `gold`, `dataform_assertions` | criados |
 | Service accounts | `sa-ingestao`, `sa-dataform`, `sa-workflows`, `sa-scheduler`, `sa-cloudbuild` + `sa-dev-simulacao` (dev) | criadas e testadas |
-| Cloud Run Job | `ingestao-yellow` | passo 5 |
-| Repositório Dataform | `nyc-taxi-dataform` | proposto, passo 8 |
+| Cloud Run Job | `ingestao-yellow` | criado (passo 5) |
+| Repositório Dataform | `nyc-taxi-dataform` | criado e validado com `sa-dataform` |
 | Workflow | `pipeline-yellow` | proposto, passo 11 |
 | Scheduler | `pipeline-yellow-cron` | proposto, passo 12 |
 
@@ -98,7 +98,7 @@ gs://nyc-taxi-lab-dev-raw/
 
 - **Contrato de tipos no BigQuery (não no job).** A tabela externa sobre todos os meses quebra com o erro `cpp_type`, porque os tipos mudam entre arquivos (INT64 × DOUBLE). Por isso a `bronze` é nativa e carregada por `LOAD DATA`:
   - **Baseline 2022** (`sql/bronze_yellow_2022.sql`): os 12 arquivos têm o mesmo schema, então um único `LOAD DATA` com curinga `dt=2022-*` basta.
-  - **2021+ (próximo passo):** cada mês é carregado numa staging com o schema do próprio arquivo, e um `INSERT … SELECT CAST(...)` leva para o schema canônico. Os tipos-alvo são os da tabela abaixo, confirmada nos rodapés reais de 2021-01 a 2026-06. Nomes de coluna no BigQuery não diferenciam maiúsculas, então `Airport_fee` e `airport_fee` já viram a mesma coluna. Isso é SQL simples, que vira uma `operation` do Dataform. Um segundo Cloud Run Job para o contrato só volta à mesa se esse SQL se mostrar insuficiente.
+  - **2021+ (próximo passo):** uma *Stored Procedure* acionada por `operation` do Dataform processa **um mês por vez** dentro do intervalo `[data_inicio, data_fim]`: faz `LOAD DATA OVERWRITE` do Parquet único daquele mês numa tabela de staging efêmera (sem conflito entre anos), consulta `bronze.INFORMATION_SCHEMA.COLUMNS` da staging para descobrir as colunas presentes e executa `DELETE` da partição `dt` + `INSERT … SELECT SAFE_CAST(...)` para o schema canônico (preenchendo com `NULL` colunas inexistentes na época). Os tipos-alvo são os da tabela abaixo, confirmada nos rodapés reais de 2021-01 a 2026-06. Nomes de coluna no BigQuery não diferenciam maiúsculas, então `Airport_fee` e `airport_fee` já viram a mesma coluna. Um segundo Cloud Run Job para o contrato só volta à mesa se esse SQL se mostrar insuficiente.
 
   | Colunas | Tipo canônico | Variação na origem |
   |---|---|---|
@@ -109,18 +109,22 @@ gs://nyc-taxi-lab-dev-raw/
   | `payment_type` | INT64 | estável |
   | valores e taxas (`fare_amount` … `airport_fee`, `cbd_congestion_fee`) | FLOAT64 | `Airport_fee` maiúsculo a partir de 2023-02; `cbd_congestion_fee` só a partir de 2025-01 |
 
-- **A janela é uma variável do Dataform** (`data_inicio` no `workflow_settings.yaml`, valor inicial `2021-01-01`). Ampliar a janela no nível 3 é trocar esse valor e rodar um backfill.
-- **Incremental idempotente:** a cada run, a silver **reescreve as partições `dt` da janela** (o mesmo efeito de um `insert_overwrite`). O Dataform não tem essa estratégia pronta: a implementação mais provável é um `pre_operations` com `DELETE … WHERE dt IN (janela)` seguido do insert incremental. O `DELETE` precisa ficar dentro de `${when(incremental(), …)}`, porque no primeiro run e no `--full-refresh` a tabela ainda não existe. Ele também precisa usar a mesma variável de janela do `SELECT`. O passo 8 confirma.
+- **A janela é controlada pelo par `data_inicio` e `data_fim`** (`vars` no `workflow_settings.yaml`, sobrescritas em runtime pelo Cloud Workflows via `codeCompilationConfig.vars`). Assim o mesmo grafo atende tanto a janela móvel agendada quanto backfills por lote.
+- **Incremental idempotente:** a cada run, a silver **reescreve apenas as partições `dt` entre `data_inicio` e `data_fim`** (`pre_operations` com `${when(incremental(), "DELETE … WHERE dt BETWEEN …")}` seguido do insert incremental, usando as mesmas variáveis do `SELECT`). O `when(incremental(), …)` evita erro no primeiro run e no `--full-refresh`.
 - **Cluster:** o BigQuery só clusteriza por coluna, não por expressão. Por isso a silver materializa `data_embarque = DATE(tpep_pickup_datetime)`.
+- **Assertions bloqueantes e econômicas:** tabelas da `gold` usam `dependOnDependencyAssertions: true` (bloqueia atualização se assertions da `silver` falharem) e assertions built-in; já `bronze` e `silver` usam assertions customizadas (`type: "assertion"`) sempre filtrando `dt` no intervalo ativo para não varrer a tabela inteira contra a cota de 50 GiB/dia.
 
-## 7. Orquestração
+## 7. Orquestração (Híbrida: Rotina + Backfill)
 
-- **Workflow** (`scheduling/pipeline.yaml`):
-  1. Executar o job pelo conector do Cloud Run, aguardando o fim.
-  2. Criar um *compilation result* do Dataform, a partir da `main`.
-  3. Criar uma *workflow invocation* e consultar o status até terminar.
+- **Workflow** (`scheduling/pipeline.yaml`), dono único da janela temporal:
+  1. **Resolução da janela:**
+     - **Modo Scheduler (payload `{}` vazio):** chama o Cloud Run Job **sem `containerOverrides`** (usando a janela móvel nativa de 5 meses do Job, que tolera meses ainda não publicados com `exigir_publicados=False`) e calcula o mesmo intervalo `[data_inicio, data_fim]` para o Dataform.
+     - **Modo Backfill manual (`{"inicio": "AAAA-MM", "fim": "AAAA-MM"}`):** injeta `INGESTAO_INICIO` e `INGESTAO_FIM` via `containerOverrides` no Cloud Run Job (`exigir_publicados=True`) e repassa o mesmo intervalo ao Dataform.
+  2. Executar o job `ingestao-yellow` aguardando o fim (`exit 0`).
+  3. Criar um *compilation result* do Dataform a partir da branch interna `"gitCommitish": "main"`, passando `data_inicio` e `data_fim` em `codeCompilationConfig.vars`.
+  4. Criar uma *workflow invocation* e fazer polling (`GET` em loop) até `state == "SUCCEEDED"` (falhando em `FAILED`/`CANCELLED`).
 
-  Cada passo tem `try/retry`. O workflow **não passa overrides** ao job (o job usa a janela móvel). Assim, a `sa-workflows` só precisa de `run.invoker` + `run.viewer`.
+  Cada passo tem `try/retry`. A `sa-workflows` usa `roles/run.jobsExecutorWithOverrides` + `roles/run.viewer` no Job e `roles/iam.serviceAccountUser` sobre `sa-ingestao` e `sa-dataform`.
 - **Scheduler:** cron com fuso `America/Sao_Paulo`, autenticado por OIDC com a `sa-scheduler`. A frequência (semanal ou quinzenal) é decidida no passo 12. Com a janela de 5 meses, qualquer uma das duas pega a publicação da TLC.
 
 ## 8. CI/CD
@@ -144,10 +148,10 @@ gs://nyc-taxi-lab-dev-raw/
 **Atenção à cota de 50 GiB/dia:** o backfill completo da silver lê cerca de 30 GiB da bronze, e a gold ainda lê a silver em seguida. As duas coisas no mesmo dia podem esbarrar na cota. Rode o backfill da silver em lotes (por ano, por exemplo) e a gold depois, sempre com o dry-run informado antes. Em tabela externa, o dry-run pode mostrar 0 B, então o filtro em `dt` é obrigatório.
 
 ## 10. Pendências
-- A estratégia incremental no Dataform (passo 8).
+- Confirmar na prática o bloco `pre_operations` + Stored Procedure no Dataform (passos 8 e 9).
 - A frequência do cron (passo 12).
-- O acesso do Dataform ao Git: compilar a partir da `main` exige um repositório Dataform ligado ao GitHub, com token no Secret Manager (API ainda não habilitada) e `roles/secretmanager.secretAccessor` para o Dataform Service Agent. Isso ainda não está no `docs/iam.md`. A alternativa é compilar a partir de um workspace. Decidir no passo 8.
 - O acesso do colega (cliente): ainda não está no `docs/iam.md` (etapa 2 do roadmap).
 - Os custos são estimativas: conferir com dry-run e com a fatura depois do backfill.
+- **Mapa das zonas (shapefile), só planejado:** um script único converte `taxi_zones.zip` (EPSG:2263) para GeoJSON em WGS84, e a `bronze.taxi_zones` ganha o polígono como `GEOGRAPHY`, para o mapa no Looker Studio. Detalhes em `docs/roadmap.md`, "Planejado: mapa das zonas".
 
 A ordem de implementação está na etapa 4 do `docs/roadmap.md`.
