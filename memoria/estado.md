@@ -1,6 +1,6 @@
 # Estado
 
-- **Atualizado em:** 2026-12-01, branch `feat/ingestao-local` (push feito, **PR ainda não aberto**)
+- **Atualizado em:** 2026-12-01, branch `feat/ingestao-local` (push feito, **PR ainda não aberto**). Passo 2 marcado `[x]` no roadmap.
 - **Fase atual:** etapa 4, **passo 2 (ingestão local com TDD) feito**. Próximo: abrir o PR e seguir para o passo 3 (gabarito DuckDB de 2022-01) (`docs/roadmap.md`).
 
 ## Feito nesta sessão
@@ -24,11 +24,23 @@
 - **Upload no GCS:** definir `timeout`/`retry` explícitos em `DestinoGcs.enviar` (passo 5). O `DestinoGcs` só é coberto pelo smoke do `/deploy`.
 - Testes extras opcionais: retry em `httpx.ReadError`, 429/5xx persistentes, contrato com várias iterações de lote.
 
+## Pendências fora da ingestão (retomar no passo indicado)
+- **`.env.example` (passo 0, bloqueia o passo 4):** ainda tem `BQ_DATASET` e faltam `JOB_SA`, `BUILD_SA`, `DATAFORM_REPO`, `WORKFLOW_NAME` e as variáveis da ingestão (`INGESTAO_INICIO`, `INGESTAO_FIM`, `INGESTAO_DESTINO`, `INGESTAO_RAIZ_LOCAL`, `GCS_BUCKET`). A leitura é bloqueada para o Claude (regra deny `Read(./.env.*)`), então o usuário aplica à mão. O passo 0 do roadmap só fica `[x]` depois disso.
+- **Dataform e Git (passo 6):** repositório ligado ao GitHub (token no Secret Manager + `roles/secretmanager.secretAccessor` para o Dataform Service Agent, binding feito pelo usuário) ou compilar a partir de um workspace. Ainda não está no `docs/iam.md`.
+- **Etapa 2, antes da apresentação:** acesso do colega (cliente), só leitura ou revisão, e o hook `guard-iam.sh`.
+- **Frequência do cron (passo 9):** semanal ou quinzenal (o diagrama do usuário diz mensal).
+- O commit do subagente `iam-reviewer` cita "Claude Code como implementador" no corpo (é papel, não autoria). O usuário pode querer um amend.
+
 ## Próximo passo
-1. Abrir o PR de `feat/ingestao-local` e esperar o CI com `pass` explícito antes do merge.
-2. Passo 3: gabarito DuckDB de 2022-01 (`tests/gabarito/`), com `duckdb` no grupo `--dev`.
+1. Abrir o PR de `feat/ingestao-local` (pelo navegador, se não houver `gh`) e esperar o CI com `pass` explícito antes do merge.
+2. Passo 3: gabarito DuckDB de 2022-01 (`tests/gabarito/`), com `duckdb` no grupo `--dev`. É 100% local: não precisa de gcloud nem de `gh`.
+
+## Máquina nova (o usuário trocou de computador em 2026-12-01)
+- **Git:** só a conta `mateusFmaciel`, com o e-mail noreply. Antes do primeiro commit: `git config --global user.name mateusFmaciel` e `git config --global user.email 356227373+mateusFmaciel@users.noreply.github.com`. Se aparecer `MtHenriqueF` como autor, corrija o `user.email`. Sem o `gh`, o push precisa de chave SSH ou HTTPS com token (PAT).
+- **Python:** `uv sync` instala o 3.12 (`.python-version`) e as dependências do `uv.lock`. Prova: `uv run pytest` com 20 testes passando.
+- **gcloud (só a partir do passo 4):** `docs/claude/iam-ambiente-simulado-dev.md`, com o perfil `eu-restrito` e o ADC impersonando a `sa-ingestao`. As permissões ficam na conta Google, não na máquina.
 
 ## Armadilhas
-- **Qualquer `gcloud`, `bq` ou `gsutil`, inclusive leitura, exige autorização explícita.**
+- **Qualquer `gcloud`, `bq` ou `gsutil`, inclusive leitura, exige autorização explícita** (conta pessoal com cartão: até leitura pode gerar custo).
+- Commits e PRs sem `Co-Authored-By` nem menção ao Claude (`.claude/rules/git.md`).
 - Testes nunca usam rede: mini-parquets em `tmp_path` e clientes fakes injetados.
-- O `.env.example` precisa das variáveis novas da ingestão (lista acima). A leitura dele é bloqueada para o Claude, então o usuário aplica à mão. Os outros pendentes fora da ingestão estão na memória do Claude, em `pendencias-fora-ingestao`.
