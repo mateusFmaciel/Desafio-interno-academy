@@ -5,14 +5,14 @@ Pipeline batch serverless na GCP (`us-central1`) para ingestão e modelagem dos 
 ## 1. Resumo da Arquitetura
 
 ```text
-Cloud Scheduler (cron OIDC) ──▶ Cloud Workflows ──(1)──▶ Cloud Run Job (Python/PyArrow) ──▶ Bucket GCS
+Cloud Scheduler (cron OIDC) ──▶ Cloud Workflows ──(1)──▶ Cloud Run Job (Python) ──▶ Bucket GCS
                                        │                                                        │
                                       (2)                                                       ▼
                                        └──────────▶ Dataform ──▶ BigQuery (bronze → silver → gold) ──▶ Looker Studio
 ```
 
-- **Ingestão (`Cloud Run Job`):** baixa Parquets mensais da TLC, padroniza tipos físicos via `PyArrow` e grava no GCS. Não acessa o BigQuery.
-- **Transformação (`Dataform` + `BigQuery`):** lê o GCS via Tabela Externa (`bronze`), trata/deduplica na `silver` e agrega na `gold`.
+- **Ingestão (`Cloud Run Job`):** baixa os Parquets mensais da TLC e grava no GCS sem alterar o arquivo. Não acessa o BigQuery.
+- **Transformação (`Dataform` + `BigQuery`):** carrega o GCS na `bronze` nativa via `LOAD DATA` (com o contrato de tipos no SQL), trata/deduplica na `silver` e agrega na `gold`.
 - **Orquestração (`Scheduler` + `Workflows`):** dispara o Job e, após sucesso, invoca o Dataform. Logs vão automaticamente ao Cloud Logging.
 
 ---
@@ -24,12 +24,12 @@ Cloud Scheduler (cron OIDC) ──▶ Cloud Workflows ──(1)──▶ Cloud R
 | **`sa-ingestao`**<br/>*(Cloud Run Job)* | `roles/storage.objectUser` | Bucket `<PROJECT_ID>-raw` | Lista, cria e sobrescreve Parquets (idempotência) sem permissão de alterar IAM (`setIamPolicy`). |
 | **`sa-ingestao`** | `roles/logging.logWriter` | Projeto | Permite à SA customizada registrar logs de execução no Cloud Logging. |
 | **`sa-dataform`**<br/>*(Queries Dataform)* | `roles/bigquery.jobUser` | Projeto | Permite submeter jobs de query no projeto (sem acesso a dados por si só). |
-| **`sa-dataform`** | `roles/storage.objectViewer` | Bucket `<PROJECT_ID>-raw` | Exigido pelo BigQuery para ler os arquivos Parquet da Tabela Externa (`bronze`). |
+| **`sa-dataform`** | `roles/storage.objectViewer` | Bucket `<PROJECT_ID>-raw` | Exigido pelo BigQuery para ler os arquivos Parquet no `LOAD DATA` da `bronze` (e o CSV das zonas na tabela externa). |
 | **`sa-dataform`** | `roles/bigquery.dataEditor` | Datasets `bronze`, `silver`, `gold`, `dataform_assertions` | Cria/atualiza views, tabelas incrementais e assertions apenas nesses 4 datasets. |
 | **Dataform Service Agent**<br/>*(`service-<NUM>@gcp-sa-dataform...`)* | `roles/iam.serviceAccountTokenCreator` + `roles/iam.serviceAccountUser` | Na SA `sa-dataform` | Exigência do *Strict Act-As* da Google para o motor do Dataform executar SQL como `sa-dataform`. |
-| **`sa-workflows`**<br/>*(Orquestrador)* | `roles/run.invoker` + `roles/run.viewer` *(ou `jobsExecutorWithOverrides` + `viewer`)* | Job `ingestao-yellow` | Dispara o Cloud Run Job e monitora o término da execução, sem poder editar ou excluir o Job. |
+| **`sa-workflows`**<br/>*(Orquestrador)* | `roles/run.jobsExecutorWithOverrides` + `roles/run.viewer` | Job `ingestao-yellow` | Dispara o Cloud Run Job (com ou sem overrides de período para backfill) e monitora o término da execução, sem poder editar ou excluir o Job. |
 | **`sa-workflows`** | `roles/dataform.editor` | Repositório Dataform *(ou Projeto)* | Menor papel nativo que inclui `compilationResults.create` e `workflowInvocations.create`. |
-| **`sa-workflows`** | `roles/iam.serviceAccountUser` | Na SA `sa-dataform` *(e `sa-ingestao` se houver override)* | Autoriza o Workflows a acionar execuções que rodam sob essas contas (`actAs`). |
+| **`sa-workflows`** | `roles/iam.serviceAccountUser` | Nas SAs `sa-dataform` e `sa-ingestao` | Autoriza o Workflows a acionar execuções do Dataform e overrides do Cloud Run Job sob essas contas (`actAs`). |
 | **`sa-workflows`** | `roles/logging.logWriter` | Projeto | Registra logs das etapas do Workflow no Cloud Logging. |
 | **`sa-scheduler`**<br/>*(Cron)* | `roles/workflows.invoker` | Projeto | Permite apenas disparar o Workflow via OIDC (Workflows não suporta escopo menor via CLI). |
 | **`sa-cloudbuild`**<br/>*(Build `--source`)* | `roles/storage.objectViewer` | Bucket `run-sources-<PROJECT_ID>-us-central1` | Lê apenas o pacote de código-fonte enviado no deploy (zero acesso ao bucket de dados!). |

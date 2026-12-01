@@ -28,6 +28,7 @@ gcloud run jobs deploy "$JOB_NAME" --source . --region "$GCP_REGION" \
   --tasks 1 --max-retries 1
 ```
 Se houver `cloudbuild.yaml`, use o `gcloud builds submit` no lugar do comando acima.
+**Até existir o `cloudbuild.yaml` (passo 14), o comando acima não funciona neste ambiente:** use o contorno descrito em "Lições aprendidas".
 
 ## 4. Smoke test
 ```bash
@@ -42,3 +43,7 @@ No **primeiro** deploy, lembre o usuário (perfil `admin-pessoal`) de aplicar o 
 
 ## Lições aprendidas
 (atualize depois de cada deploy)
+- 2026-12-01 · primeiro deploy (feito pelo usuário):
+  - `gcloud run jobs deploy --source . --build-service-account` não é reconhecida pelo `gcloud` do ambiente (nem na GA, nem no beta).
+  - `gcloud builds submit --tag` falha com 403 no bucket padrão de logs (`*.cloudbuild-logs.googleusercontent.com`), porque a `sa-cloudbuild` só tem `roles/logging.logWriter`.
+  - **Contorno:** um `cloudbuild-tmp.yaml` temporário com `options: { logging: CLOUD_LOGGING_ONLY }` + `gcloud builds submit --gcs-source-staging-dir ...`. Depois, `gcloud run jobs deploy --image ...`. Apague o yaml temporário depois e não o commite: o definitivo é o `cloudbuild.yaml` do passo 14.

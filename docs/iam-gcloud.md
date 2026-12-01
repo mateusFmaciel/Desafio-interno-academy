@@ -193,7 +193,7 @@ done
 Assim que o desenvolvedor publicar pela primeira vez o job `ingestao-yellow`, executar para autorizar o disparo pelo `Cloud Workflows`:
 
 ```bash
-for role in roles/run.invoker roles/run.viewer; do
+for role in roles/run.jobsExecutorWithOverrides roles/run.viewer; do
   gcloud run jobs add-iam-policy-binding ingestao-yellow \
     --region="$REGION" \
     --member="serviceAccount:sa-workflows@${PROJECT_ID}.iam.gserviceaccount.com" \

@@ -36,6 +36,5 @@ jobs:
         run: uv run ruff format --check .
 
       - name: Testes
-        # O pytest sai com código 5 quando não encontra nenhum teste. Isso é aceito só
-        # até a ingestão ter testes (passo 2 do roadmap). Depois, remova o "|| ...".
-        run: uv run pytest || [ $? -eq 5 ]
+        # Sem tolerância: zero testes coletados (exit 5) também falha o CI.
+        run: uv run pytest

@@ -1,0 +1,11 @@
+# O que o `gcloud run jobs deploy --source .` envia ao Cloud Build.
+# Lista de permissão: ignora tudo e libera só o que o Dockerfile usa. Assim .env, .venv,
+# dados e docs nunca saem da máquina.
+*
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!.python-version
+!ingestion/
+!ingestion/**
+ingestion/**/__pycache__/

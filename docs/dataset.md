@@ -30,18 +30,24 @@ Exploração feita em 2026-11-30, só com metadados remotos (o rodapé do parque
 
 ### Mudanças de tipo e de nome dentro da era 2011+
 
-| Coluna | Variação observada |
+De 2011 em diante não há quebra estrutural: só mudam tipos, a caixa de um nome e surgem colunas novas. O contrato de tipos no BigQuery (staging por mês + `CAST`, `docs/arquitetura.md` seção 6) absorve as três.
+
+**Janela do nível 1 (2021+), fronteiras exatas** (rodapés dos meses vizinhos conferidos em 2026-12-01):
+
+| Período | Schema |
 |---|---|
-| `VendorID`, `PULocationID`, `DOLocationID` | INT64 (até 2023) → INT32 (2025+) |
-| `passenger_count`, `RatecodeID` | INT64 (2011, 2015, 2025) e DOUBLE (2019, 2023) |
-| `congestion_surcharge` | INT32 (2015, nulo, porque a cobrança ainda não existia) → DOUBLE |
-| `airport_fee` | INT32 ou DOUBLE, e o nome vira **`Airport_fee`** em 2025+ |
-| `cbd_congestion_fee` | nova em 2025 |
-| `request_source` | nova em 2026 |
+| 2021-01 → 2023-01 | Estável: `VendorID`/`PULocationID`/`DOLocationID` INT64, `passenger_count`/`RatecodeID` DOUBLE, `store_and_fwd_flag` string, `airport_fee` |
+| **2023-02** → | IDs viram **INT32**, `passenger_count`/`RatecodeID` viram **INT64**, `store_and_fwd_flag` vira **large_string** e `airport_fee` vira **`Airport_fee`** |
+| **2025-01** → | Coluna nova **`cbd_congestion_fee`** (DOUBLE) |
+| **2026-06** → | Coluna nova **`request_source`** (large_string) |
+
+**2011–2020 (nível 3), por amostragem, sem fronteiras exatas:** os tipos variam até dentro do mesmo ano. `passenger_count`/`RatecodeID` são INT64 em 2011, 2014, 2015, 2017 e 2018-01, e DOUBLE em 2018-12, 2019 e 2020. `congestion_surcharge` e `airport_fee` vêm com tipo `null` (colunas vazias) em 2014-06 a 2018-12 e DOUBLE em 2011-01 e 2018-01. `airport_fee` volta a ser `null` em 2019–2020. As 14 amostras de 2011 a 2020 passaram pelo contrato sem erro de nome ou tipo (os valores não foram testados).
+
+Os timestamps são µs em todas as amostras, de 2011 a 2026.
 
 ## Consequências para o pipeline (decididas em `docs/arquitetura.md`)
-1. **Camada bruta (GCS):** um objeto por mês, em `raw/yellow/dt=AAAA-MM-01/`. Arquivos com tipos diferentes quebram a tabela externa do BigQuery (erro `cpp_type`, `INT64` × `DOUBLE`). Por isso a ingestão aplica um **contrato físico em PyArrow**: nomes em minúsculo, um tipo por coluna (o mais largo) e `NULL` nas colunas ausentes. Ela não filtra linhas nem muda valores.
-2. **Silver:** `SAFE_CAST` para os tipos finais, deduplicação e flags de corrida válida. Atenção: no BigQuery, os nomes de coluna não diferenciam maiúsculas de minúsculas. `airport_fee` e `Airport_fee` só convivem porque o contrato já unificou o nome.
+1. **Camada bruta (GCS):** um objeto por mês, em `raw/yellow/dt=AAAA-MM-01/`. O arquivo fica **exatamente como a TLC publica** (a ingestão não reescreve nada). Arquivos com tipos diferentes quebram uma tabela externa sobre todos os meses (erro `cpp_type`, `INT64` × `DOUBLE`). Por isso a `bronze` é **nativa**: cada mês entra por `LOAD DATA` e o contrato de tipos (um tipo por coluna, o mais largo, e `NULL` nas colunas ausentes) é aplicado no SQL, sem filtrar linhas nem mudar valores. Em 2022 os 12 meses têm o mesmo schema.
+2. **Silver:** `SAFE_CAST` para os tipos finais, deduplicação e flags de corrida válida. Atenção: no BigQuery, os nomes de coluna não diferenciam maiúsculas de minúsculas. Por isso `airport_fee` e `Airport_fee` caem na mesma coluna no load, sem tratamento extra.
 3. **2009–2010:** a regra de corrida válida (LocationID entre 1 e 263) e o join com as zonas não funcionam sem geo. **Decisão:** essas eras ficam em um prefixo separado (`raw/yellow_legacy/`) e entram só no nível 3. Lá se decide entre point-in-polygon (`taxi_zones`, BigQuery GIS) e validade pelas condições 1 a 4.
 4. **Custo:** são cerca de 32 GB comprimidos. No BigQuery, isso vira bem mais em bytes lógicos (cerca de 150 B por linha). O nível 1 carrega só de 2021-01 em diante (cerca de 230 M linhas, cerca de 32 GiB). Filtre pela partição `dt` e evite `SELECT *`.
 5. **Zonas:** a ingestão grava `taxi_zone_lookup.csv` em `raw/misc/`, e a `bronze` lê esse arquivo como tabela externa.

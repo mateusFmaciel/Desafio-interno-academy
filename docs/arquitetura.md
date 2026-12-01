@@ -11,11 +11,11 @@ O diagrama visual, com ícones, está em `docs/arquitetura.excalidraw` (abra em 
 ```mermaid
 flowchart LR
     SCH["Cloud Scheduler<br/>cron OIDC · sa-scheduler"] --> WF["Cloud Workflows<br/>sa-workflows"]
-    WF -->|"1. executa e aguarda"| CRJ["Cloud Run Job ingestao-yellow<br/>Python + PyArrow · sa-ingestao"]
+    WF -->|"1. executa e aguarda"| CRJ["Cloud Run Job ingestao-yellow<br/>Python, cópia fiel · sa-ingestao"]
     TLC["TLC / CloudFront<br/>parquet mensal + zonas"] -->|"HTTP streaming,<br/>retry e backoff"| CRJ
     CRJ --> GCS[("GCS nyc-taxi-lab-dev-raw<br/>raw/yellow/dt=AAAA-MM-01/")]
     WF -->|"2. compila, invoca e aguarda"| DF["Dataform<br/>sa-dataform"]
-    GCS -->|tabela externa| BRZ[("bronze")]
+    GCS -->|"LOAD DATA<br/>(contrato de tipos no SQL)"| BRZ[("bronze<br/>nativa, por dt")]
     DF -.-> BRZ
     BRZ --> SLV[("silver<br/>incremental por dt")]
     SLV --> GLD[("gold<br/>agregados Q1–Q9")]
@@ -25,7 +25,7 @@ flowchart LR
 
 1. O **Scheduler** dispara o **Workflow** por OIDC.
 2. O Workflow executa o **Cloud Run Job** e **aguarda** o término. Se o job falhar (exit code diferente de 0), o pipeline para antes do Dataform.
-3. O job baixa os meses da janela, aplica o **contrato físico PyArrow** e grava no GCS. Ele não acessa o BigQuery.
+3. O job confere os meses na TLC, baixa os que faltam e grava no GCS **sem alterar o arquivo**. Ele não acessa o BigQuery.
 4. O Workflow **compila e invoca o Dataform** e aguarda o término. O Dataform materializa `bronze` → `silver` → `gold` e roda as assertions.
 5. O **Looker Studio** lê só a `gold`.
 
@@ -49,10 +49,10 @@ A validação do nível 1 usa **2022-01**: Q1–Q9 no BigQuery precisam bater co
 | Artifact Registry | `cloud-run-source-deploy` (cleanup policy: as 2 últimas imagens) | criado, a policy entra no primeiro deploy |
 | Datasets BigQuery | `bronze`, `silver`, `gold`, `dataform_assertions` | criados |
 | Service accounts | `sa-ingestao`, `sa-dataform`, `sa-workflows`, `sa-scheduler`, `sa-cloudbuild` + `sa-dev-simulacao` (dev) | criadas e testadas |
-| Cloud Run Job | `ingestao-yellow` | passo 5 |
-| Repositório Dataform | `nyc-taxi-dataform` | proposto, passo 6 |
-| Workflow | `pipeline-yellow` | proposto, passo 8 |
-| Scheduler | `pipeline-yellow-cron` | proposto, passo 9 |
+| Cloud Run Job | `ingestao-yellow` | criado (passo 5) |
+| Repositório Dataform | `nyc-taxi-dataform` | criado e validado com `sa-dataform` |
+| Workflow | `pipeline-yellow` | proposto, passo 11 |
+| Scheduler | `pipeline-yellow-cron` | proposto, passo 12 |
 
 Nenhum desses valores fica fixo no código: eles vêm do `.env` (modelo em `.env.example`).
 
@@ -60,66 +60,72 @@ Nenhum desses valores fica fixo no código: eles vêm do `.env` (modelo em `.env
 
 ```text
 gs://nyc-taxi-lab-dev-raw/
-├── raw/yellow/dt=AAAA-MM-01/yellow_tripdata_AAAA-MM.parquet         # 2011+, contrato PyArrow
+├── raw/yellow/dt=AAAA-MM-01/yellow_tripdata_AAAA-MM.parquet         # 2011+, arquivo da TLC sem alteração
 ├── raw/yellow_legacy/dt=AAAA-MM-01/yellow_tripdata_AAAA-MM.parquet  # 2009–2010 (nível 3)
 └── raw/misc/taxi_zone_lookup.csv                                    # zonas, ingeridas pelo job
 ```
 
-- **`dt=AAAA-MM-01`** é uma data completa. Com ela, a partição hive da tabela externa vira **DATE**; `AAAA-MM` viraria STRING. `dt` é o **mês de referência do arquivo**, não a data da corrida: um arquivo pode trazer corridas com datas fora do mês (outliers), e particionar por `dt` não perde essas linhas.
-- **2009–2010 ficam em outro prefixo** porque o schema delas é incompatível. Se ficassem no mesmo prefixo, quebrariam a tabela externa de 2011+.
-- **Idempotência:** o caminho é determinístico. Rodar o mesmo mês de novo sobrescreve o mesmo objeto, sem duplicar nada.
+- **`dt=AAAA-MM-01`** é uma data completa. Com ela, a coluna hive `dt` do `LOAD DATA` vira **DATE**; `AAAA-MM` viraria STRING. `dt` é o **mês de referência do arquivo**, não a data da corrida: um arquivo pode trazer corridas com datas fora do mês (outliers), e particionar por `dt` não perde essas linhas.
+- **2009–2010 ficam em outro prefixo** porque o schema delas é incompatível. Se ficassem no mesmo prefixo, entrariam no curinga do load de 2011+.
+- **Idempotência:** o caminho é determinístico, e o job pula o mês que já está no bucket. Rodar o mesmo período de novo não baixa nem duplica nada.
 
 ## 5. Ingestão (Cloud Run Job)
 
-- **Dependências de produção:** `pyarrow`, um cliente HTTP e `google-cloud-storage`. **Sem polars.** O `duckdb` entra só no grupo `--dev`, para o gabarito local.
+> **Decisão de 2026-12-01:** o job **só ingere**. O parquet vai para o bucket **byte a byte como a TLC publica**, sem contrato de schema. Padronizar os tipos entre meses é trabalho do BigQuery (seção 6). Antes, o job reescrevia o arquivo com um contrato PyArrow. Esse código saiu.
+
+- **Dependências de produção:** `httpx` e `google-cloud-storage`. **Sem pyarrow e sem polars** (o pyarrow pode voltar se surgir uma necessidade real). O `duckdb` entra só no grupo `--dev`, para o gabarito local.
 - **Janela:**
-  - com `--inicio AAAA-MM --fim AAAA-MM` (ou variáveis de ambiente), processa exatamente esse período. É assim que o backfill roda.
+  - com `--inicio AAAA-MM --fim AAAA-MM` (ou `INGESTAO_INICIO`/`INGESTAO_FIM`), processa exatamente esse período. É assim que o backfill roda.
   - sem argumentos, que é a execução agendada, processa os **últimos 5 meses** (catchup do atraso de publicação da TLC).
-- **HTTP 403:** é tratado com retry e backoff. Se um mês **recente** continuar com 403 depois das tentativas, vira "ainda não publicado": log `INFO` e exit code 0. Um 403 persistente em mês antigo, ou qualquer outro erro, é falha (exit code diferente de 0).
-- **Memória:** download em streaming e leitura do parquet em batches (`iter_batches`).
-- **Contrato físico PyArrow (2011+):** só padroniza a forma, **sem regra de negócio, sem filtrar linhas e sem mudar valores**.
-  - Nomes em minúsculo (`Airport_fee` → `airport_fee`).
-  - Um tipo físico por coluna, sempre o mais largo, para não perder valor (`INT32` → `INT64`, `INT64`/`DOUBLE` → `DOUBLE`).
-  - Colunas ausentes em meses antigos entram como `NULL` (`cbd_congestion_fee`, `request_source`).
-  - Por que isso é necessário: tipos diferentes entre os arquivos quebram o leitor de parquet da tabela externa do BigQuery (erro `cpp_type`).
-
-  Proposta de tipos. O passo 2 confirma com os footers reais de 2021 a 2026:
-
-  | Colunas | Tipo físico |
-  |---|---|
-  | `vendorid`, `pulocationid`, `dolocationid` | INT64 |
-  | `tpep_pickup_datetime`, `tpep_dropoff_datetime` | TIMESTAMP (µs) |
-  | `passenger_count`, `ratecodeid` | DOUBLE (o `SAFE_CAST` para INT64 acontece na silver) |
-  | `store_and_fwd_flag` | STRING |
-  | `payment_type` | INT64 |
-  | valores e taxas (`fare_amount` … `airport_fee`, `cbd_congestion_fee`) | DOUBLE |
-  | `request_source` | a confirmar no footer de 2026 |
-
+- **Ordem de uma execução:**
+  1. **Mês já no destino:** log `INFO` "já existe" e o mês é pulado, sem consultar o site. Se só parte do período estiver no bucket, só o que falta é baixado.
+  2. **Pré-checagem na TLC:** cada mês pendente é conferido com `HEAD` (sem baixar), com retry e backoff, porque o CloudFront responde 403 tanto para rate limit quanto para arquivo inexistente.
+     - **Período informado à mão:** se algum mês não existir no site (403/404 persistente), ou não der para conferir (5xx/rede), o job registra `ERROR` com a lista e sai com **exit 1 antes de baixar qualquer coisa** (nem as zonas).
+     - **Janela móvel:** o mês ausente vira `INFO` "ainda não publicado" (exit 0). O que não deu para conferir vira falha (exit 1), mas não impede os outros meses.
+  3. **Download** de zonas e meses, um a um, em streaming para um arquivo temporário, e upload. Uma falha num mês não interrompe os outros, mas o exit code final é 1.
+- **Memória:** download em blocos de 1 MiB. O disco do Cloud Run é RAM, e só o arquivo bruto fica nele (≈ 1× o tamanho do mês).
 - **Zonas:** o mesmo job grava `raw/misc/taxi_zone_lookup.csv`, de forma idempotente.
-- **Saída:** logs JSON no stdout, que o Cloud Logging coleta sozinho.
+- **Saída:** logs JSON no stdout, que o Cloud Logging coleta sozinho. O resumo final traz `gravados`, `ja_existiam`, `nao_publicados` e `falhas`.
 
 ## 6. BigQuery e Dataform (medallion)
 
 | Camada | Tipo | Conteúdo |
 |---|---|---|
-| `bronze` | Tabela externa parquet com partição hive `dt` (DATE) + tabela externa CSV das zonas | Zero cópia do bruto. Toda leitura **filtra `dt`** |
+| `bronze` | Tabela **nativa** `yellow_viagens` particionada por `dt` (DATE, vinda do caminho hive), carregada por `LOAD DATA` + tabela externa CSV das zonas | Cópia do bruto com o contrato de tipos aplicado no SQL. Toda leitura **filtra `dt`** |
 | `silver` | Tabela nativa incremental, particionada por `dt` (mensal) e clusterizada por `data_embarque, pulocationid` | `SAFE_CAST` para os tipos finais, deduplicação da Q5 (`QUALIFY ROW_NUMBER() … = 1`, com desempate pelo maior `total_amount`) e uma flag por condição de corrida válida (`falha_distancia`, `falha_valor`, `falha_ordem`, `falha_duracao`, `falha_origem`, `falha_destino`) + `corrida_valida` |
 | `gold` | Tabelas agregadas pequenas | Resumo diário, meios de pagamento, ranking de zonas e boroughs, horário de pico (Q1–Q9) |
 | `dataform_assertions` | Views | `uniqueKey`, `nonNull`, `rowConditions` |
 
-- **A janela é uma variável do Dataform** (`data_inicio` no `workflow_settings.yaml`, valor inicial `2021-01-01`). Ampliar a janela no nível 3 é trocar esse valor e rodar um backfill.
-- **Incremental idempotente:** a cada run, a silver **reescreve as partições `dt` da janela** (o mesmo efeito de um `insert_overwrite`). O Dataform não tem essa estratégia pronta: a implementação mais provável é um `pre_operations` com `DELETE … WHERE dt IN (janela)` seguido do insert incremental. O `DELETE` precisa ficar dentro de `${when(incremental(), …)}`, porque no primeiro run e no `--full-refresh` a tabela ainda não existe. Ele também precisa usar a mesma variável de janela do `SELECT`. O passo 6 confirma.
+- **Contrato de tipos no BigQuery (não no job).** A tabela externa sobre todos os meses quebra com o erro `cpp_type`, porque os tipos mudam entre arquivos (INT64 × DOUBLE). Por isso a `bronze` é nativa e carregada por `LOAD DATA`:
+  - **Baseline 2022** (`sql/bronze_yellow_2022.sql`): os 12 arquivos têm o mesmo schema, então um único `LOAD DATA` com curinga `dt=2022-*` basta.
+  - **2021+ (próximo passo):** uma *Stored Procedure* acionada por `operation` do Dataform processa **um mês por vez** dentro do intervalo `[data_inicio, data_fim]`: faz `LOAD DATA OVERWRITE` do Parquet único daquele mês numa tabela de staging efêmera (sem conflito entre anos), consulta `bronze.INFORMATION_SCHEMA.COLUMNS` da staging para descobrir as colunas presentes e executa `DELETE` da partição `dt` + `INSERT … SELECT SAFE_CAST(...)` para o schema canônico (preenchendo com `NULL` colunas inexistentes na época). Os tipos-alvo são os da tabela abaixo, confirmada nos rodapés reais de 2021-01 a 2026-06. Nomes de coluna no BigQuery não diferenciam maiúsculas, então `Airport_fee` e `airport_fee` já viram a mesma coluna. Um segundo Cloud Run Job para o contrato só volta à mesa se esse SQL se mostrar insuficiente.
+
+  | Colunas | Tipo canônico | Variação na origem |
+  |---|---|---|
+  | `vendorid`, `pulocationid`, `dolocationid` | INT64 | INT64 até 2023-01, INT32 a partir de 2023-02 |
+  | `tpep_pickup_datetime`, `tpep_dropoff_datetime` | TIMESTAMP (µs) | µs em todos os anos verificados |
+  | `passenger_count`, `ratecodeid` | FLOAT64 (o `SAFE_CAST` para INT64 acontece na silver) | DOUBLE até 2023-01, INT64 a partir de 2023-02 |
+  | `store_and_fwd_flag`, `request_source` | STRING | `large_string` a partir de 2023-02; `request_source` só existe a partir de 2026-06 |
+  | `payment_type` | INT64 | estável |
+  | valores e taxas (`fare_amount` … `airport_fee`, `cbd_congestion_fee`) | FLOAT64 | `Airport_fee` maiúsculo a partir de 2023-02; `cbd_congestion_fee` só a partir de 2025-01 |
+
+- **A janela é controlada pelo par `data_inicio` e `data_fim`** (`vars` no `workflow_settings.yaml`, sobrescritas em runtime pelo Cloud Workflows via `codeCompilationConfig.vars`). Assim o mesmo grafo atende tanto a janela móvel agendada quanto backfills por lote.
+- **Incremental idempotente:** a cada run, a silver **reescreve apenas as partições `dt` entre `data_inicio` e `data_fim`** (`pre_operations` com `${when(incremental(), "DELETE … WHERE dt BETWEEN …")}` seguido do insert incremental, usando as mesmas variáveis do `SELECT`). O `when(incremental(), …)` evita erro no primeiro run e no `--full-refresh`.
 - **Cluster:** o BigQuery só clusteriza por coluna, não por expressão. Por isso a silver materializa `data_embarque = DATE(tpep_pickup_datetime)`.
+- **Assertions bloqueantes e econômicas:** tabelas da `gold` usam `dependOnDependencyAssertions: true` (bloqueia atualização se assertions da `silver` falharem) e assertions built-in; já `bronze` e `silver` usam assertions customizadas (`type: "assertion"`) sempre filtrando `dt` no intervalo ativo para não varrer a tabela inteira contra a cota de 50 GiB/dia.
 
-## 7. Orquestração
+## 7. Orquestração (Híbrida: Rotina + Backfill)
 
-- **Workflow** (`scheduling/pipeline.yaml`):
-  1. Executar o job pelo conector do Cloud Run, aguardando o fim.
-  2. Criar um *compilation result* do Dataform, a partir da `main`.
-  3. Criar uma *workflow invocation* e consultar o status até terminar.
+- **Workflow** (`scheduling/pipeline.yaml`), dono único da janela temporal:
+  1. **Resolução da janela:**
+     - **Modo Scheduler (payload `{}` vazio):** chama o Cloud Run Job **sem `containerOverrides`** (usando a janela móvel nativa de 5 meses do Job, que tolera meses ainda não publicados com `exigir_publicados=False`) e calcula o mesmo intervalo `[data_inicio, data_fim]` para o Dataform.
+     - **Modo Backfill manual (`{"inicio": "AAAA-MM", "fim": "AAAA-MM"}`):** injeta `INGESTAO_INICIO` e `INGESTAO_FIM` via `containerOverrides` no Cloud Run Job (`exigir_publicados=True`) e repassa o mesmo intervalo ao Dataform.
+  2. Executar o job `ingestao-yellow` aguardando o fim (`exit 0`).
+  3. Criar um *compilation result* do Dataform a partir da branch interna `"gitCommitish": "main"`, passando `data_inicio` e `data_fim` em `codeCompilationConfig.vars`.
+  4. Criar uma *workflow invocation* e fazer polling (`GET` em loop) até `state == "SUCCEEDED"` (falhando em `FAILED`/`CANCELLED`).
 
-  Cada passo tem `try/retry`. O workflow **não passa overrides** ao job (o job usa a janela móvel). Assim, a `sa-workflows` só precisa de `run.invoker` + `run.viewer`.
-- **Scheduler:** cron com fuso `America/Sao_Paulo`, autenticado por OIDC com a `sa-scheduler`. A frequência (semanal ou quinzenal) é decidida no passo 9. Com a janela de 5 meses, qualquer uma das duas pega a publicação da TLC.
+  Cada passo tem `try/retry`. A `sa-workflows` usa `roles/run.jobsExecutorWithOverrides` + `roles/run.viewer` no Job e `roles/iam.serviceAccountUser` sobre `sa-ingestao` e `sa-dataform`.
+- **Scheduler:** cron com fuso `America/Sao_Paulo`, autenticado por OIDC com a `sa-scheduler`. A frequência (semanal ou quinzenal) é decidida no passo 12. Com a janela de 5 meses, qualquer uma das duas pega a publicação da TLC.
 
 ## 8. CI/CD
 
@@ -133,20 +139,19 @@ gs://nyc-taxi-lab-dev-raw/
 |---|---|---|
 | GCS: 2021-01+ (cerca de 69 meses × 55 MB ≈ 4 GB) | dentro dos 5 GB do Always Free | cerca de 0 |
 | GCS: histórico completo, se o nível 3 for feito (cerca de 32 GB) | (32 − 5) × 0,020 | cerca de 0,55 |
-| BigQuery: armazenamento da silver (cerca de 230 M linhas × 150 B ≈ 32 GiB) + gold | (32 − 10 grátis) × 0,02 | cerca de 0,45 |
+| BigQuery: armazenamento da bronze nativa e da silver (cerca de 230 M linhas × 150 B ≈ 32 GiB cada) + gold. O baseline 2022 sozinho (≈ 39 M linhas, ≈ 6 GiB) cabe nos 10 GiB grátis | (64 − 10 grátis) × 0,02 | cerca de 1,10 |
 | BigQuery: consultas (incremental + dashboard na gold) | dentro de 1 TiB grátis | 0 |
 | Cloud Run, Workflows, Scheduler, Logging, Dataform, Looker Studio | dentro do gratuito | 0 |
 | Artifact Registry (2 imagens `python:3.12-slim`) | abaixo de 0,5 GiB | 0 |
-| **Total** | | **cerca de US$ 0,50** |
+| **Total** | | **cerca de US$ 1,10** |
 
 **Atenção à cota de 50 GiB/dia:** o backfill completo da silver lê cerca de 30 GiB da bronze, e a gold ainda lê a silver em seguida. As duas coisas no mesmo dia podem esbarrar na cota. Rode o backfill da silver em lotes (por ano, por exemplo) e a gold depois, sempre com o dry-run informado antes. Em tabela externa, o dry-run pode mostrar 0 B, então o filtro em `dt` é obrigatório.
 
 ## 10. Pendências
-- O tipo de `request_source` e a confirmação da tabela de tipos (passo 2).
-- A estratégia incremental no Dataform (passo 6).
-- A frequência do cron (passo 9).
-- O acesso do Dataform ao Git: compilar a partir da `main` exige um repositório Dataform ligado ao GitHub, com token no Secret Manager (API ainda não habilitada) e `roles/secretmanager.secretAccessor` para o Dataform Service Agent. Isso ainda não está no `docs/iam.md`. A alternativa é compilar a partir de um workspace. Decidir no passo 6.
+- Confirmar na prática o bloco `pre_operations` + Stored Procedure no Dataform (passos 8 e 9).
+- A frequência do cron (passo 12).
 - O acesso do colega (cliente): ainda não está no `docs/iam.md` (etapa 2 do roadmap).
 - Os custos são estimativas: conferir com dry-run e com a fatura depois do backfill.
+- **Mapa das zonas (shapefile), só planejado:** um script único converte `taxi_zones.zip` (EPSG:2263) para GeoJSON em WGS84, e a `bronze.taxi_zones` ganha o polígono como `GEOGRAPHY`, para o mapa no Looker Studio. Detalhes em `docs/roadmap.md`, "Planejado: mapa das zonas".
 
 A ordem de implementação está na etapa 4 do `docs/roadmap.md`.
