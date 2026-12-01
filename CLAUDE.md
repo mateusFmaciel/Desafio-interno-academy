@@ -7,13 +7,14 @@ Pipeline de engenharia de dados na GCP com os dados Yellow Taxi da TLC (NYC), de
 O dono do projeto é engenheiro de dados e está aprendendo GCP, CI/CD e o workflow do Claude Code. Explique o *porquê* das mudanças, em português.
 
 ## Arquitetura (definida em `docs/arquitetura.md`; não rediscutir sem o usuário pedir)
-Dados TLC → **Cloud Run Job** (Python + PyArrow) → **GCS** (bruto com contrato físico, `raw/yellow/dt=AAAA-MM-01/`) → **BigQuery** medallion `bronze` → `silver` → `gold` (transformações no **Dataform**) → **Looker Studio**.
+Dados TLC → **Cloud Run Job** (Python, só ingere: cópia fiel do parquet) → **GCS** (bruto da TLC sem alteração, `raw/yellow/dt=AAAA-MM-01/`) → **BigQuery** (`LOAD DATA` na `bronze` nativa, com o contrato de tipos no SQL) → `silver` → `gold` (transformações no **Dataform**) → **Looker Studio**.
 Orquestração: **Cloud Workflows + Cloud Scheduler**. Observabilidade: Cloud Logging. Região `us-central1`. Dev: projeto `nyc-taxi-lab-dev`, **já provisionado (não rode setup)**.
 **Nível 1** (MVP): janela **2021-01+**, com validação em 2022-01. Nível 2: Cloud Build. Nível 3: 2020 → 2011 e depois o legado 2009–2010 (em `raw/yellow_legacy/`).
 
 | Pasta | Conteúdo |
 |---|---|
-| `ingestion/` | Python do Cloud Run Job (baixar parquet → contrato PyArrow → GCS) |
+| `ingestion/` | Python do Cloud Run Job (conferir na TLC → baixar parquet → GCS, sem alterar o arquivo) |
+| `sql/` | SQL avulso até o Dataform (ex.: `LOAD DATA` do baseline 2022) |
 | `transformations/` | Dataform (SQLX) |
 | `scheduling/` | Workflow e Scheduler |
 | `tests/` | pytest (e o gabarito DuckDB de 2022-01) |
@@ -32,7 +33,7 @@ Orquestração: **Cloud Workflows + Cloud Scheduler**. Observabilidade: Cloud Lo
 - TDD (skill `tdd`): primeiro um teste falhando. Testes nunca tocam a GCP ou a internet real. Os clients (HTTP, `storage.Client`, `bigquery.Client`) são injetáveis.
 - Ingestão idempotente: rodar o mesmo mês duas vezes não duplica dados. O período vem por argumento ou variável de ambiente.
 - Configuração por variável de ambiente (`.env.example`). Credenciais nunca vão no código, e nunca há chave JSON: o ADC local usa impersonation (`gcloud auth application-default login --impersonate-service-account=sa-ingestao@...`, ver `docs/claude/iam-ambiente-simulado-dev.md`).
-- Dependências: na produção, só `pyarrow` (sem polars). `duckdb` fica só no grupo `--dev`, para o gabarito.
+- Dependências: na produção, só `httpx` e `google-cloud-storage` (sem pyarrow e sem polars: o job não lê o parquet). `duckdb` fica só no grupo `--dev`, para o gabarito.
 - Nomes de domínio em português são permitidos. As colunas seguem o dicionário da TLC.
 
 ## GCP: segurança e custo (conta pessoal, com cartão)

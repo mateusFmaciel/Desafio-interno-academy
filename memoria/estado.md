@@ -1,46 +1,55 @@
 # Estado
 
-- **Atualizado em:** 2026-12-01, branch `feat/ingestao-local` (push feito, **PR ainda não aberto**). Passo 2 marcado `[x]` no roadmap.
-- **Fase atual:** etapa 4, **passo 2 (ingestão local com TDD) feito**. Próximo: abrir o PR e seguir para o passo 3 (gabarito DuckDB de 2022-01) (`docs/roadmap.md`).
+- **Atualizado em:** 2026-12-01, branch `feat/ingestao-local` (**PR ainda não aberto**).
+- **Fase atual:** etapa 4. **Passos 3 (ingestão sem contrato), 4 (2022 no GCS) e 5 (Cloud Run Job implantado e executado) feitos** pelo usuário. Próximo: **passo 6, `LOAD DATA` de 2022 no BigQuery** (`docs/roadmap.md`).
+
+## Mudança de plano (decisão do usuário, 2026-12-01)
+- **O Cloud Run Job só ingere.** O parquet vai para o bucket byte a byte como a TLC publica (o layout `raw/yellow/dt=AAAA-MM-01/` não mudou). `ingestion/contrato.py` e o `pyarrow` saíram (o pyarrow pode voltar no futuro, se o usuário pedir).
+- **O contrato de tipos foi para o BigQuery.** A `bronze` virou tabela **nativa** carregada por `LOAD DATA`. Em 2022 os 12 meses têm o mesmo schema, então um único load basta (`sql/bronze_yellow_2022.sql`). Para 2021+ (passo 9): staging por mês + `INSERT … SELECT CAST`. Um segundo Cloud Run Job para o contrato só volta se esse SQL não der conta.
+- **Mês ausente no site:**
+  - Com período informado à mão: `HEAD` em todos os meses pendentes; se algum faltar (ou não der para conferir), `ERROR` com a lista e exit 1 **antes de baixar qualquer coisa**.
+  - Na janela móvel: "ainda não publicado" vira `INFO` (exit 0), e "não deu para conferir" vira falha, mas não trava os outros meses.
+- **Mês já no destino:** `INFO` e pula, sem consultar o site. Período parcial: só o que falta é baixado.
 
 ## Feito nesta sessão
-- **Spike dos rodapés** de 2021-01 a 2026-06 (HTTP Range, sem baixar arquivos): timestamps em µs em todos; `request_source` é string (2026+); a partir de **2023** os IDs viram INT32, `passenger_count`/`RatecodeID` viram INT64, `store_and_fwd_flag` vira `large_string` e `airport_fee` vira `Airport_fee`. Tabela de tipos fechada em `docs/arquitetura.md` (seção 5) e `docs/dataset.md` corrigido.
-- **`ingestion/`** (`python -m ingestion`): `periodo` (intervalo e janela móvel de 5 meses), `caminhos`, `download` (streaming, retry com backoff em 403/429/5xx/erro de rede), `contrato` (schema único, lotes com `iter_batches`, falha em coluna desconhecida), `destino` (`DestinoLocal` e `DestinoGcs`), `job` (zonas + meses, idempotente, exit code) e `cli` (argumentos ou variáveis `INGESTAO_INICIO`, `INGESTAO_FIM`, `INGESTAO_DESTINO`, `INGESTAO_RAIZ_LOCAL`, `GCS_BUCKET`).
-- **20 testes offline** (`httpx.MockTransport` + `DestinoLocal` em `tmp_path`), listados em `docs/testes.md`. O CI não aceita mais zero testes.
-- **Smoke real** (destino local em `/tmp/nyc-smoke`, apagado depois): 2022-01, 2023-06 e 2025-01 saíram com schema idêntico e o mesmo número de linhas da origem; zonas com 265 linhas; a 2ª execução pulou o download.
-- Revisão do `code-reviewer`: sem crítico. Corrigidos o fechamento do `ParquetFile`, o `hoje` único, a coluna no erro de cast e os testes de falha.
+- `download.py`: retry compartilhado (`_requisitar`) + `existe_na_origem` (HEAD). `job.py`: pendentes → HEAD → download, com o resumo `gravados/ja_existiam/nao_publicados/falhas`. `cli.py`: `exigir_publicados = --inicio informado`. O `eh_recente` saiu.
+- **20 testes offline** (`docs/testes.md` atualizado). O `TlcFake` anota `(método, url)`, e `tlc.downloads()` mostra só os GETs.
+- **Smokes reais (sem GCP):** 2026-11/12 → exit 1, nada gravado; 2022-01 gravado com 38.139.949 bytes (= `Content-Length`), e a 2ª execução pulou. A **imagem Docker** foi construída e rodada local: os mesmos dois resultados.
+- `Dockerfile` (`python:3.12-slim` + uv 0.13.3, `uv sync --locked --no-dev`, `USER nobody`) e `.gcloudignore` em lista de permissão (só Dockerfile, pyproject, uv.lock, .python-version e `ingestion/`).
+- `sql/bronze_yellow_2022.sql` (`LOAD DATA OVERWRITE bronze.yellow_viagens PARTITION BY dt ... WITH PARTITION COLUMNS (dt DATE)`, com o bucket como placeholder `{{GCS_BUCKET}}`). A **sintaxe não foi conferida na doc** (WebFetch bloqueado nesta sessão): o `--dry_run` do passo 6 valida. Fallback: `bq load --source_format=PARQUET --hive_partitioning_mode=CUSTOM`.
+- Docs alinhados: `arquitetura.md` (seções 1, 4, 5, 6 e custo), `CLAUDE.md`, as rules `ingestion.md` e `bigquery-dataform.md`, `iam.md` (só o texto), `dataset.md` e `roadmap.md`.
+- Revisão (agente genérico com as instruções do `code-reviewer`; o subagente do projeto não estava registrado na extensão do VS Code): sem crítico. Corrigidos: falha de HEAD na janela móvel não trava mais os outros meses, log separando `nao_publicados` e `nao_conferidos`, teste do ramo 5xx e as zonas na janela móvel.
 
-## Decisões tomadas
-- Nível 1 com janela 2021-01+, validada em 2022-01. Produção: `pyarrow`, `httpx` e `google-cloud-storage` (sem polars). O `duckdb` só no grupo `--dev`, no passo 3.
-- **403:** mês dentro da janela de 5 meses (ou mais novo) = "ainda não publicado" (log INFO, exit 0). Mês mais antigo ou qualquer outro erro = exit 1. Um mês com falha não impede os outros.
-- **Idempotência:** pular se o objeto já existe no destino (meses e zonas).
-- **Legado 2009–2010:** cópia fiel, sem contrato, em `raw/yellow_legacy/`.
-- **Download:** em blocos para um arquivo temporário (`.parcial` + rename), depois contrato em lotes e upload.
-- O contrato só padroniza a forma. Uma coluna fora do contrato faz o mês falhar, para não sumir em silêncio.
+## Próximo passo (baseline 2022; cada comando GCP pede autorização)
+1. Commitar esta mudança (skill `commitar`) e abrir o PR de `feat/ingestao-local`. O CI precisa de `pass` explícito.
+2. **Passo 4:** ADC impersonando a `sa-ingestao` → `uv run python -m ingestion --inicio 2022-01 --fim 2022-06 --destino gcs` (precisa de `GCS_BUCKET`).
+3. **Passo 5:** `/deploy` (digitado pelo usuário) e execução com `--args=--inicio,2022-01,--fim,2022-12`: 6 meses "já existe" e 6 "gravado".
+4. **Passo 6:** dry-run e depois o `LOAD DATA`. Conferir `COUNT(*)` por `dt` (2022-01 = 2.463.931) e o schema (19 colunas + `dt`).
 
-## Pendências da ingestão (do code-reviewer, decidir depois)
-- **Refazer meses já gravados:** "pular se existe" não regrava quando o contrato muda ou a TLC republica. Proposta: `--forcar` / `INGESTAO_FORCAR` ou comparar o ETag da origem.
-- **Memória do job (passo 5):** o disco do Cloud Run é RAM, e bruto + saída coexistem (cerca de 2× o arquivo). 1 GiB para 2021+; 2 GiB se rodar o legado.
-- **Upload no GCS:** definir `timeout`/`retry` explícitos em `DestinoGcs.enviar` (passo 5). O `DestinoGcs` só é coberto pelo smoke do `/deploy`.
-- Testes extras opcionais: retry em `httpx.ReadError`, 429/5xx persistentes, contrato com várias iterações de lote.
+## Pendências da ingestão
+- **Refazer meses já gravados:** "pular se existe" não regrava quando a TLC republica um mês. Proposta: `--forcar` / `INGESTAO_FORCAR` ou comparar o ETag/`Content-Length` da origem.
+- **Pré-checagem lenta para mês ausente:** cerca de 30 s por mês (5 tentativas com backoff). Dá para reduzir as tentativas do HEAD, se incomodar.
+- **Janela móvel:** qualquer mês da janela de 5 ausente vira `INFO` (igual ao comportamento antigo do `eh_recente`). O revisor sugeriu tolerar só os 2–3 mais recentes. Decisão do usuário, ainda não tomada.
+- **Upload no GCS:** definir `timeout`/`retry` explícitos em `DestinoGcs.enviar`. O `DestinoGcs` só é coberto pelo smoke.
+- `INGESTAO_INICIO=""` (string vazia) no ambiente vira "período informado" e falha com exit 2. Isso só importa se o Workflow passar a variável vazia.
+- Testes opcionais: retry em `httpx.TransportError` (rede caindo no meio do stream).
 
 ## Pendências fora da ingestão (retomar no passo indicado)
-- **`.env.example` (passo 0, bloqueia o passo 4):** ainda tem `BQ_DATASET` e faltam `JOB_SA`, `BUILD_SA`, `DATAFORM_REPO`, `WORKFLOW_NAME` e as variáveis da ingestão (`INGESTAO_INICIO`, `INGESTAO_FIM`, `INGESTAO_DESTINO`, `INGESTAO_RAIZ_LOCAL`, `GCS_BUCKET`). A leitura é bloqueada para o Claude (regra deny `Read(./.env.*)`), então o usuário aplica à mão. O passo 0 do roadmap só fica `[x]` depois disso.
-- **Dataform e Git (passo 6):** repositório ligado ao GitHub (token no Secret Manager + `roles/secretmanager.secretAccessor` para o Dataform Service Agent, binding feito pelo usuário) ou compilar a partir de um workspace. Ainda não está no `docs/iam.md`.
+- **`.env.example` (passo 0, bloqueia o passo 4):** ainda tem `BQ_DATASET` e faltam `JOB_SA`, `BUILD_SA`, `DATAFORM_REPO`, `WORKFLOW_NAME` e as variáveis da ingestão (`INGESTAO_INICIO`, `INGESTAO_FIM`, `INGESTAO_DESTINO`, `INGESTAO_RAIZ_LOCAL`, `GCS_BUCKET`). A leitura é bloqueada para o Claude (regra deny `Read(./.env.*)`), então o usuário aplica à mão.
+- **Dataform e Git (passo 8):** repositório ligado ao GitHub (token no Secret Manager + `roles/secretmanager.secretAccessor` para o Dataform Service Agent) ou workspace. Ainda não está no `docs/iam.md`.
 - **Etapa 2, antes da apresentação:** acesso do colega (cliente), só leitura ou revisão, e o hook `guard-iam.sh`.
-- **Frequência do cron (passo 9):** semanal ou quinzenal (o diagrama do usuário diz mensal).
-- O commit do subagente `iam-reviewer` cita "Claude Code como implementador" no corpo (é papel, não autoria). O usuário pode querer um amend.
-
-## Próximo passo
-1. Abrir o PR de `feat/ingestao-local` (pelo navegador, se não houver `gh`) e esperar o CI com `pass` explícito antes do merge.
-2. Passo 3: gabarito DuckDB de 2022-01 (`tests/gabarito/`), com `duckdb` no grupo `--dev`. É 100% local: não precisa de gcloud nem de `gh`.
+- **Frequência do cron (passo 12):** semanal ou quinzenal.
+- **Build/Deploy do Cloud Run Job (passo 5 → passo 14):** `gcloud run jobs deploy --source . --build-service-account` (GA e beta) não é reconhecida no `gcloud` do ambiente atual, e `gcloud builds submit --tag` falha com 403 no bucket padrão de logs (`*.cloudbuild-logs.googleusercontent.com`) porque `sa-cloudbuild` só tem `roles/logging.logWriter`. **Portanto, sempre será necessário usar um `cloudbuild-tmp.yaml` temporário (`options: { logging: CLOUD_LOGGING_ONLY }`) + `--gcs-source-staging-dir` + `gcloud run jobs deploy --image ...` até criarmos o `cloudbuild.yaml` definitivo (passo 14).**
+- **Teste de ingestão no bucket (2026-12-01):** `2022-01` → `2022-12` já gravado em `gs://nyc-taxi-lab-dev-raw` rodando local com ADC impersonando `sa-ingestao` e `GOOGLE_CLOUD_PROJECT=nyc-taxi-lab-dev`.
+- O commit do subagente `iam-reviewer` cita "Claude Code como implementador" no corpo. O usuário pode querer um amend.
 
 ## Máquina nova (o usuário trocou de computador em 2026-12-01)
-- **Git:** só a conta `mateusFmaciel`, com o e-mail noreply. Antes do primeiro commit: `git config --global user.name mateusFmaciel` e `git config --global user.email 356227373+mateusFmaciel@users.noreply.github.com`. Se aparecer `MtHenriqueF` como autor, corrija o `user.email`. Sem o `gh`, o push precisa de chave SSH ou HTTPS com token (PAT).
-- **Python:** `uv sync` instala o 3.12 (`.python-version`) e as dependências do `uv.lock`. Prova: `uv run pytest` com 20 testes passando.
-- **gcloud (só a partir do passo 4):** `docs/claude/iam-ambiente-simulado-dev.md`, com o perfil `eu-restrito` e o ADC impersonando a `sa-ingestao`. As permissões ficam na conta Google, não na máquina.
+- **Git:** só a conta `mateusFmaciel`, com o e-mail noreply (`git config --global user.email 356227373+mateusFmaciel@users.noreply.github.com`). Sem o `gh`, o push precisa de chave SSH ou HTTPS com token (PAT).
+- **Python:** `uv sync` (3.12 + `uv.lock`). Prova: `uv run pytest` com 20 testes. **Docker** instalado (29.8).
+- **gcloud (a partir do passo 4):** `docs/claude/iam-ambiente-simulado-dev.md`, com o perfil `eu-restrito` e o ADC impersonando a `sa-ingestao`.
 
 ## Armadilhas
-- **Qualquer `gcloud`, `bq` ou `gsutil`, inclusive leitura, exige autorização explícita** (conta pessoal com cartão: até leitura pode gerar custo).
+- **Qualquer `gcloud`, `bq` ou `gsutil`, inclusive leitura, exige autorização explícita** (conta pessoal com cartão).
 - Commits e PRs sem `Co-Authored-By` nem menção ao Claude (`.claude/rules/git.md`).
-- Testes nunca usam rede: mini-parquets em `tmp_path` e clientes fakes injetados.
+- Testes nunca usam rede: clientes fakes injetados e `DestinoLocal` em `tmp_path`.
+- No Git Bash, `docker run`/`gcloud --args` com caminho `/tmp/...` precisam de `MSYS_NO_PATHCONV=1`.
