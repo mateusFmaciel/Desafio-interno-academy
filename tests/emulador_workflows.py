@@ -73,6 +73,24 @@ def _embrulhar(valor):
     return valor
 
 
+def _tipo(valor) -> str:
+    """get_type() do Workflows."""
+    tipos = [(bool, "boolean"), (int, "integer"), (float, "double"), (str, "string")]
+    tipos += [(bytes, "bytes"), (dict, "map"), (list, "list")]
+    if valor is None:
+        return "null"
+    return next(nome for tipo, nome in tipos if isinstance(valor, tipo))
+
+
+def _map_get(mapa, chave):
+    """map.get do Workflows: chave simples ou lista de chaves (caminho aninhado)."""
+    for parte in chave if isinstance(chave, list) else [chave]:
+        if not isinstance(mapa, dict):
+            return None
+        mapa = mapa.get(parte)
+    return _embrulhar(mapa)
+
+
 def _texto_json(valor) -> str:
     return _json.dumps(valor, ensure_ascii=False, separators=(",", ":"))
 
@@ -104,7 +122,8 @@ class Emulador:
             "base64": SimpleNamespace(
                 encode=lambda b: _base64.b64encode(b).decode(), decode=_base64.b64decode
             ),
-            "map": SimpleNamespace(get=lambda m, k: _embrulhar(m.get(k))),
+            "map": SimpleNamespace(get=_map_get),
+            "get_type": _tipo,
             "list": SimpleNamespace(concat=lambda lista, item: [*lista, item]),
             "http": SimpleNamespace(
                 default_retry=RETRY_PADRAO, default_retry_non_idempotent=RETRY_NAO_IDEMPOTENTE

@@ -59,13 +59,16 @@ class GcpFake:
     """TLC, Dataform e Cloud Run de mentira. Anota as chamadas em `chamadas`.
 
     `tlc`: {mês: [códigos do HEAD]}; o último código se repete. Mês ausente responde 404.
+    `dataform`: estado final da invocação, ou lista de respostas do GET (a última se repete;
+    None = sem a chave "state", como o proto3 manda o enum 0). `acoes`: o que o :query lista.
     """
 
     def __init__(self, watermark="2026-09", workspace=True, tlc=None, dataform="SUCCEEDED"):
         self.watermark = watermark
         self.workspace = workspace
         self.tlc = {mes: list(codigos) for mes, codigos in (tlc or {}).items()}
-        self.dataform = dataform
+        self.dataform = list(dataform) if isinstance(dataform, list) else [dataform]
+        self.acoes: list[dict] = []
         self.job_ok = True
         self.chamadas: list[tuple] = []
         self.logs: list = []
@@ -135,9 +138,10 @@ class GcpFake:
             self.chamadas.append(("invocar", corpo))
             return 200, {"name": "projects/proj/locations/us-central1/repositories/repo/i/1"}
         if url.endswith(":query"):
-            return 200, {"workflowInvocationActions": []}
+            return 200, {"workflowInvocationActions": self.acoes}
         if "/i/1" in url:
-            return 200, {"state": self.dataform}
+            estado = self.dataform.pop(0) if len(self.dataform) > 1 else self.dataform[0]
+            return 200, ({} if estado is None else {"state": estado})
         raise AssertionError(f"chamada inesperada: {metodo} {url}")
 
 
@@ -196,6 +200,34 @@ def test_falha_no_dataform_nao_avanca_o_watermark(estado):
         rodar({}, fake)
 
     assert fake.tipos("gravar_watermark") == []
+    assert fake.watermark == "2026-09"
+
+
+def test_invocacao_sem_state_continua_esperando_ate_terminar():
+    """Protege contra o proto3 (enum 0 sem a chave "state") derrubar o polling com KeyError."""
+    tlc = {"2026-10": [200], "2026-11": [404]}
+    fake = GcpFake(watermark="2026-09", tlc=tlc, dataform=[None, "RUNNING", "SUCCEEDED"])
+
+    rodar({}, fake)
+
+    assert fake.watermark == "2026-10"
+
+
+def test_falha_no_dataform_mostra_o_motivo_real_mesmo_com_acao_sem_state():
+    """Protege contra perder o failureReason quando outra ação vem sem "state" (proto3)."""
+    fake = GcpFake(watermark="2026-09", tlc={"2026-10": [200], "2026-11": [404]}, dataform="FAILED")
+    fake.acoes = [
+        {"target": {"name": "kpi_diario"}},  # PENDING omitido pelo proto3
+        {"target": {"name": "silver_invariante"}, "state": "FAILED", "failureReason": "boom"},
+        {"state": "FAILED"},  # sem target nem motivo
+    ]
+
+    with pytest.raises(ErroWorkflow) as erro:
+        rodar({}, fake)
+
+    assert "silver_invariante: boom" in erro.value.valor
+    assert "acao: sem motivo" in erro.value.valor
+    assert "kpi_diario" not in erro.value.valor
     assert fake.watermark == "2026-09"
 
 
@@ -283,11 +315,19 @@ def test_workspace_existente_sem_arquivo_usa_o_watermark_inicial():
     assert {"mensagem": "watermark lido", "ultimo_mes": "2026-09", "origem": "inicial"} in fake.logs
 
 
-def test_watermark_invalido_falha_sem_rodar_nada():
-    """Protege contra um watermark adulterado ou malformado virar uma janela absurda."""
-    fake = GcpFake(watermark="2026-13")
+@pytest.mark.parametrize(
+    ("watermark", "mensagem"),
+    [
+        ("2026-13", "watermark inválido"),
+        (202609, "watermark inválido"),
+        ("2010-11", "antes de 2010-12"),
+    ],
+)
+def test_watermark_invalido_falha_sem_rodar_nada(watermark, mensagem):
+    """Protege contra um watermark adulterado, malformado ou no legado virar uma janela absurda."""
+    fake = GcpFake(watermark=watermark)
 
-    with pytest.raises(ErroWorkflow, match="watermark inválido"):
+    with pytest.raises(ErroWorkflow, match=mensagem):
         rodar({}, fake)
 
     assert fake.tipos("head") == [] and fake.tipos("job") == []
@@ -328,6 +368,18 @@ def test_backfill_a_partir_de_2011_01_e_aceito():
     assert fake.env_do_job() == {"INGESTAO_INICIO": "2011-01", "INGESTAO_FIM": "2011-01"}
 
 
+def test_backfill_manual_aceita_12_meses_e_recusa_13():
+    """Protege contra um intervalo acidental gigante estourar a cota do BigQuery."""
+    fake = GcpFake()
+    rodar({"inicio": "2022-01", "fim": "2022-12"}, fake)
+    assert fake.env_do_job() == {"INGESTAO_INICIO": "2022-01", "INGESTAO_FIM": "2022-12"}
+
+    fake = GcpFake()
+    with pytest.raises(ErroWorkflow, match="13 meses"):
+        rodar({"inicio": "2022-01", "fim": "2023-01"}, fake)
+    assert fake.chamadas == []
+
+
 def test_branch_opcional_vira_o_gitcommitish_do_dataform():
     """Protege contra testar uma branch do Dataform e compilar a main sem perceber."""
     fake = GcpFake()
@@ -346,6 +398,12 @@ def test_branch_opcional_vira_o_gitcommitish_do_dataform():
         {"inicio": "2022-01"},  # sem fim
         {"branch": "main"},  # branch sem período
         {"inicio": "2022-01", "fim": "2022-01", "branch": "main; rm"},  # branch suspeita
+        {"data_inicio": "2026-01"},  # typo: não pode cair no agendado nem tocar o watermark
+        {"inicio": "2022-01", "fim": "2022-01", "brach": "x"},  # chave desconhecida
+        {"inicio": 202201, "fim": "2022-01"},  # número em vez de texto
+        {"inicio": "2022-01", "fim": "2022-01", "branch": 7},  # branch não é texto
+        "2022-01",  # não é objeto
+        ["2022-01", "2022-02"],  # não é objeto
     ],
 )
 def test_entrada_invalida_falha_antes_de_qualquer_chamada(entrada):

@@ -34,15 +34,24 @@ main:
           - mes_fim: ""
           - branch: "main"
           - novos: {}
+          - chaves_conhecidas: 0
+          - inicio_idx: 0
+          - fim_idx: 0
     - entrada_padrao:
         switch:
           - condition: ${entrada == null}
             assign:
               - entrada: {}
+    - entrada_e_mapa:
+        switch:
+          - condition: ${get_type(entrada) != "map"}
+            raise: '${"entrada inválida: precisa ser um objeto JSON, recebido " + get_type(entrada)}'
     # 1. Período: o Workflow é o dono dele, e o job e o Dataform recebem o mesmo intervalo.
     - resolver_periodo:
         switch:
-          - condition: ${not("inicio" in entrada) and not("fim" in entrada) and not("branch" in entrada)}
+          # Agendado só com mapa estritamente vazio: um typo ({"data_inicio": ...}) não pode
+          # cair aqui e mexer no watermark.
+          - condition: ${len(entrada) == 0}
             steps:
               - procurar_meses_novos:
                   call: meses_novos
@@ -56,6 +65,31 @@ main:
                     - mes_fim: ${novos.fim}
           - condition: ${"inicio" in entrada and "fim" in entrada}
             steps:
+              # Só inicio, fim e (opcional) branch: chave desconhecida, como "brach", é erro.
+              - contar_chaves:
+                  assign:
+                    - chaves_conhecidas: 2
+              - contar_branch:
+                  switch:
+                    - condition: ${"branch" in entrada}
+                      assign:
+                        - chaves_conhecidas: 3
+              - validar_chaves:
+                  switch:
+                    - condition: ${len(entrada) != chaves_conhecidas}
+                      raise: '${"entrada inválida: chave desconhecida (aceitas: inicio, fim, branch); recebido " + json.encode_to_string(entrada)}'
+              # Tipo antes da regex, em condições separadas: o switch avalia em ordem, então a
+              # regex nunca recebe um número (sem depender de curto-circuito no or).
+              - validar_tipos:
+                  switch:
+                    - condition: ${get_type(entrada.inicio) != "string" or get_type(entrada.fim) != "string"}
+                      raise: '${"período inválido (inicio e fim são texto AAAA-MM): " + json.encode_to_string(entrada)}'
+                    - condition: ${"branch" in entrada}
+                      steps:
+                        - tipo_da_branch:
+                            switch:
+                              - condition: ${get_type(entrada.branch) != "string"}
+                                raise: '${"branch inválida (precisa ser texto): " + json.encode_to_string(entrada)}'
               - validar_periodo:
                   switch:
                     - condition: ${not(text.match_regex(entrada.inicio, "^[0-9]{4}-(0[1-9]|1[0-2])$")) or not(text.match_regex(entrada.fim, "^[0-9]{4}-(0[1-9]|1[0-2])$"))}
@@ -66,6 +100,21 @@ main:
                     # 2009-2010 vão para raw/yellow_legacy/ (sem LocationID) e quebram a bronze.
                     - condition: ${int(text.replace_all(entrada.inicio, "-", "")) < 201101}
                       raise: '${"período legado 2009-2010 ainda não habilitado na bronze: " + json.encode_to_string(entrada)}'
+              # Teto de 12 meses por execução: protege a cota do BigQuery de um intervalo acidental.
+              - indice_do_inicio:
+                  call: indice_do_mes
+                  args:
+                    mes: ${entrada.inicio}
+                  result: inicio_idx
+              - indice_do_fim:
+                  call: indice_do_mes
+                  args:
+                    mes: ${entrada.fim}
+                  result: fim_idx
+              - limitar_periodo:
+                  switch:
+                    - condition: ${fim_idx - inicio_idx + 1 > 12}
+                      raise: '${"período longo demais: " + string(fim_idx - inicio_idx + 1) + " meses (máximo 12 por execução; divida o backfill): " + json.encode_to_string(entrada)}'
               - validar_branch:
                   switch:
                     - condition: ${"branch" in entrada}
@@ -453,8 +502,13 @@ ler_watermark:
             raise: '${"watermark ausente: watermark.json sem ultimo_mes e WATERMARK_INICIAL não definida (origem " + origem + ")"}'
     - validar_formato:
         switch:
+          - condition: ${get_type(ultimo_mes) != "string"}
+            raise: '${"watermark inválido (precisa ser texto AAAA-MM), origem " + origem + ": " + json.encode_to_string(ultimo_mes)}'
           - condition: ${not(text.match_regex(ultimo_mes, "^[0-9]{4}-(0[1-9]|1[0-2])$"))}
             raise: '${"watermark inválido (use AAAA-MM), origem " + origem + ": " + json.encode_to_string(ultimo_mes)}'
+          # Abaixo de 2010-12 o agendado iria buscar o legado 2009-2010, que a bronze não aceita.
+          - condition: ${int(text.replace_all(ultimo_mes, "-", "")) < 201012}
+            raise: '${"watermark antes de 2010-12 (o legado 2009-2010 não está habilitado), origem " + origem + ": " + ultimo_mes}'
     - registrar_leitura:
         call: sys.log
         args:
@@ -573,9 +627,10 @@ aguardar_dataform:
         retry: ${http.default_retry}
     - avaliar:
         switch:
-          - condition: ${resposta.body.state == "SUCCEEDED"}
+          # Proto3 omite enum com valor 0: sem a chave "state", o estado ainda não foi definido.
+          - condition: ${map.get(resposta.body, "state") == "SUCCEEDED"}
             return: "SUCCEEDED"
-          - condition: ${resposta.body.state == "FAILED" or resposta.body.state == "CANCELLED"}
+          - condition: ${map.get(resposta.body, "state") == "FAILED" or map.get(resposta.body, "state") == "CANCELLED"}
             next: listar_acoes
           - condition: ${esperado >= 7200}
             raise: '${"Dataform sem terminar após 2 h: " + invocacao}'
@@ -619,8 +674,8 @@ aguardar_dataform:
           steps:
             - guardar_falha:
                 switch:
-                  - condition: ${acao.state == "FAILED"}
+                  - condition: ${map.get(acao, "state") == "FAILED"}
                     assign:
-                      - falhas: '${list.concat(falhas, acao.target.name + ": " + default(map.get(acao, "failureReason"), "sem motivo"))}'
+                      - falhas: '${list.concat(falhas, default(map.get(acao, ["target", "name"]), "acao") + ": " + default(map.get(acao, "failureReason"), "sem motivo"))}'
     - falhou:
-        raise: '${"Dataform terminou em " + resposta.body.state + ": " + json.encode_to_string(falhas)}'
+        raise: '${"Dataform terminou em " + map.get(resposta.body, "state") + ": " + json.encode_to_string(falhas)}'
