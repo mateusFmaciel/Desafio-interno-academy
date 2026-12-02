@@ -1,0 +1,23 @@
+config {
+  type: "table",
+  schema: "silver",
+  name: "dim_zonas",
+  tags: ["silver"],
+  description: "As 265 zonas da TLC (1 a 265). Um ID sem linha no CSV vira 'Desconhecida'. eh_aeroporto é a fonte única do recorte Aeroporto × Urbano.",
+  columns: {
+    location_id: "LocationID da TLC (1 a 265).",
+    eh_aeroporto: "service_zone em Airports (JFK 132, LaGuardia 138) ou EWR (1).",
+    eh_desconhecida: "264 (Unknown), 265 (Outside of NYC) ou ID ausente do CSV."
+  }
+}
+
+SELECT
+  id AS location_id,
+  COALESCE(z.Borough, 'Desconhecida') AS borough,
+  COALESCE(z.Zone, 'Desconhecida') AS zona,
+  COALESCE(z.service_zone, 'Desconhecida') AS service_zone,
+  COALESCE(z.service_zone IN ('Airports', 'EWR'), FALSE) AS eh_aeroporto,
+  (id IN (264, 265) OR z.LocationID IS NULL) AS eh_desconhecida
+FROM UNNEST(GENERATE_ARRAY(1, 265)) AS id
+LEFT JOIN ${ref("taxi_zone_lookup")} AS z
+  ON z.LocationID = id

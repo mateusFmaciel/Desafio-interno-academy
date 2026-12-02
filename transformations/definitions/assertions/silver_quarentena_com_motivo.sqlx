@@ -1,0 +1,16 @@
+config {
+  type: "assertion",
+  name: "silver_quarentena_com_motivo",
+  tags: ["silver"],
+  description: "Toda corrida em quarentena tem pelo menos um motivo. Devolve as que vieram sem."
+}
+
+js {
+  const { filtroJanela } = require("includes/silver");
+  const vars = dataform.projectConfig.vars;
+}
+
+SELECT dt, vendor_id, embarque, pu_location_id, do_location_id
+FROM ${ref("yellow_viagens_quarentena")}
+WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}
+  AND COALESCE(ARRAY_LENGTH(motivos_quarentena), 0) = 0

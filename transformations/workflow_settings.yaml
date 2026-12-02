@@ -1,0 +1,15 @@
+# Projeto Dataform do pipeline Yellow Taxi (bronze -> silver; a gold vem no próximo ciclo).
+# Nomes de projeto e bucket ficam só aqui: os .sqlx usam ref() e dataform.projectConfig.vars.
+defaultProject: nyc-taxi-lab-dev
+defaultLocation: us-central1
+defaultDataset: silver
+defaultAssertionDataset: dataform_assertions
+dataformCoreVersion: 3.1.10
+
+# Janela processada, sempre no 1º dia do mês (o mesmo valor da partição dt).
+# O Cloud Workflows sobrescreve em runtime (codeCompilationConfig.vars): janela móvel
+# no agendamento, ou o intervalo do backfill.
+vars:
+  data_inicio: "2022-01-01"
+  data_fim: "2022-01-01"
+  gcs_bucket: nyc-taxi-lab-dev-raw

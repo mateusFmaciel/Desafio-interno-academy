@@ -1,0 +1,19 @@
+config {
+  type: "assertion",
+  name: "silver_chave_q5_unica",
+  tags: ["silver"],
+  description: "A chave da Q5 (vendor, embarque, desembarque, PU, DO) aparece uma vez por dt em silver.yellow_viagens. Devolve as chaves repetidas."
+}
+
+js {
+  const { filtroJanela } = require("includes/silver");
+  const vars = dataform.projectConfig.vars;
+}
+
+SELECT
+  dt, vendor_id, embarque, desembarque, pu_location_id, do_location_id,
+  COUNT(*) AS ocorrencias
+FROM ${ref("silver", "yellow_viagens")}
+WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}
+GROUP BY dt, vendor_id, embarque, desembarque, pu_location_id, do_location_id
+HAVING COUNT(*) > 1
