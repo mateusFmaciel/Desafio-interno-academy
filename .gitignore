@@ -47,6 +47,8 @@ logs/
 *.csv
 *.avro
 *.orc
+*.duckdb
+*.duckdb.wal
 
 # GCP / Cloud SDK
 .gcloud/
