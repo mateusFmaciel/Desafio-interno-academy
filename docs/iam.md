@@ -5,7 +5,7 @@ Pipeline batch serverless na GCP (`us-central1`) para ingestão e modelagem dos 
 ## 1. Resumo da Arquitetura
 
 ```text
-Cloud Scheduler (cron OIDC) ──▶ Cloud Workflows ──(1)──▶ Cloud Run Job (Python) ──▶ Bucket GCS
+Cloud Scheduler (cron OAuth) ──▶ Cloud Workflows ──(1)──▶ Cloud Run Job (Python) ──▶ Bucket GCS
                                        │                                                        │
                                       (2)                                                       ▼
                                        └──────────▶ Dataform ──▶ BigQuery (bronze → silver → gold) ──▶ Looker Studio
@@ -31,7 +31,7 @@ Cloud Scheduler (cron OIDC) ──▶ Cloud Workflows ──(1)──▶ Cloud R
 | **`sa-workflows`** | `roles/dataform.editor` | Repositório Dataform *(ou Projeto)* | Menor papel nativo que inclui `compilationResults.create` e `workflowInvocations.create`. |
 | **`sa-workflows`** | `roles/iam.serviceAccountUser` | Nas SAs `sa-dataform` e `sa-ingestao` | Autoriza o Workflows a acionar execuções do Dataform e overrides do Cloud Run Job sob essas contas (`actAs`). |
 | **`sa-workflows`** | `roles/logging.logWriter` | Projeto | Registra logs das etapas do Workflow no Cloud Logging. |
-| **`sa-scheduler`**<br/>*(Cron)* | `roles/workflows.invoker` | Projeto | Permite apenas disparar o Workflow via OIDC (Workflows não suporta escopo menor via CLI). |
+| **`sa-scheduler`**<br/>*(Cron)* | `roles/workflows.invoker` | Projeto | Permite apenas disparar o Workflow com token OAuth (`--oauth-service-account-email`; a API `workflowexecutions` recusa OIDC). Workflows não suporta escopo menor via CLI. |
 | **`sa-cloudbuild`**<br/>*(Build `--source`)* | `roles/storage.objectViewer` | Bucket `run-sources-<PROJECT_ID>-us-central1` | Lê apenas o pacote de código-fonte enviado no deploy (zero acesso ao bucket de dados!). |
 | **`sa-cloudbuild`** | `roles/artifactregistry.writer` | Repo `cloud-run-source-deploy` | Publica a imagem Docker compilada apenas neste repositório. |
 | **`sa-cloudbuild`** | `roles/logging.logWriter` | Projeto | Grava os logs de compilação da imagem. |
