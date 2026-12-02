@@ -57,6 +57,8 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 | `test_primeiro_envio_com_repositorio_vazio_cria_a_main` | `tests/test_dataform_api.py` | A 1ª sincronização falhar porque a `main` só nasce no primeiro push (repositório sem commits) |
 | `test_outro_erro_no_pull_interrompe_a_sincronizacao` | `tests/test_dataform_api.py` | Sobrescrever a `main` sem antes trazer o que já está nela (pull que falhou de verdade) |
 | `test_sincronizar_sem_mudanca_nao_cria_commit_vazio` | `tests/test_dataform_api.py` | Um commit vazio (que a API recusa) quando nada mudou desde o último envio |
+| `test_token_pronto_em_dataform_token_dispensa_o_adc` | `tests/test_dataform_api.py` | Exigir ADC numa conta onde só o `gcloud auth print-access-token` funciona (e a quebra de linha da saída do gcloud ir para o cabeçalho) |
+| `test_sem_dataform_token_usa_o_adc` | `tests/test_dataform_api.py` | O fallback para o ADC (impersonation local e metadata server) sumir |
 | `test_erro_de_compilacao_impede_a_execucao` | `tests/test_dataform_api.py` | Invocar o grafo (e gastar BigQuery) com um projeto que não compila |
 | `test_execucao_roda_sob_a_service_account_e_espera_terminar` | `tests/test_dataform_api.py` | Rodar o grafo com a identidade errada (não a `sa-dataform`) ou devolver antes do fim |
 | `test_execucao_com_falha_aponta_as_acoes_que_falharam` | `tests/test_dataform_api.py` | Uma falha no Dataform passar como sucesso ou sem dizer qual ação quebrou |
@@ -65,8 +67,9 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 | `test_modo_manual_injeta_o_periodo_no_job_e_e_estrito` | `tests/test_orquestracao.py` | Um backfill rodar a janela móvel ou pular um mês ausente em silêncio |
 | `test_janela_do_workflow_e_a_mesma_do_job` | `tests/test_orquestracao.py` | O Dataform processar meses diferentes dos que o job baixou na janela móvel |
 | `test_job_termina_antes_do_dataform_comecar` | `tests/test_orquestracao.py` | O Dataform rodar sobre um GCS incompleto (job ainda rodando ou com falha) |
-| `test_dataform_compila_a_main_com_as_4_vars_e_roda_sob_a_sa_dataform` | `tests/test_orquestracao.py` | O Dataform rodar com a janela padrão ou com a conta errada |
+| `test_dataform_compila_a_main_com_as_4_vars_e_roda_sob_a_sa_dataform` | `tests/test_orquestracao.py` | O Dataform rodar com a janela padrão, com a conta errada ou em outro projeto (`defaultDatabase`) |
 | `test_polling_do_dataform_falha_em_failed_e_cancelled` | `tests/test_orquestracao.py` | O Workflow terminar com sucesso mesmo com o grafo do Dataform falho ou cancelado |
+| `test_todo_next_aponta_para_um_passo_existente` | `tests/test_orquestracao.py` | Um `next` para um passo inexistente, que o `gcloud workflows deploy` rejeita (e que deixaria o caminho de falha do Dataform sem saída) |
 | `test_toda_chamada_externa_tem_retry` | `tests/test_orquestracao.py` | Um 503 passageiro de uma API derrubar o pipeline inteiro |
 | `test_workflow_sem_projeto_bucket_ou_sa_fixos_e_sem_chamar_o_gcs` | `tests/test_orquestracao.py` | Nomes do dev irem para a produção, ou o Workflow precisar de IAM novo no bucket |
 | `test_scheduler_autentica_com_oauth_no_fuso_de_sao_paulo_e_manda_entrada_vazia` | `tests/test_orquestracao.py` | O 401 do OIDC na API do Workflows, ou o cron mandar um período fixo |
