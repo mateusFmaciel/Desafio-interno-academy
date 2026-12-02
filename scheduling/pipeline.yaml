@@ -1,0 +1,304 @@
+# Pipeline Yellow Taxi (passo 11): Cloud Run Job de ingestão -> Dataform (bronze -> silver -> gold).
+# Roda sob a sa-workflows. Arquitetura: docs/arquitetura.md, seção 7. Deploy: scheduling/workflow.sh.
+#
+# Entrada (argumento da execução):
+#   {}                                       agendado (Cloud Scheduler): janela móvel de 5 meses,
+#                                            tolera mês ainda não publicado.
+#   {"inicio": "AAAA-MM", "fim": "AAAA-MM"}  backfill manual: período exato e estrito.
+#
+# Sem nome fixo: projeto e região são os do próprio Workflow; o resto vem das variáveis de
+# ambiente do deploy (JOB_INGESTAO, DATAFORM_REPO, DATAFORM_SA, GCS_BUCKET).
+# Sem acesso ao GCS: quem sabe se um mês existe é o job (HEAD na TLC) e a procedure da bronze.
+
+main:
+  params: [entrada]
+  steps:
+    - configurar:
+        assign:
+          - projeto: ${sys.get_env("GOOGLE_CLOUD_PROJECT_ID")}
+          - regiao: ${sys.get_env("GOOGLE_CLOUD_LOCATION")}
+          - job: ${"projects/" + projeto + "/locations/" + regiao + "/jobs/" + sys.get_env("JOB_INGESTAO")}
+          - api_dataform: "https://dataform.googleapis.com/v1beta1/"
+          - repositorio: ${"projects/" + projeto + "/locations/" + regiao + "/repositories/" + sys.get_env("DATAFORM_REPO")}
+          # Definidas aqui (e só atualizadas no switch abaixo) para valerem nos passos seguintes.
+          - modo: ""
+          - data_inicio: ""
+          - data_fim: ""
+          - ignorar_ausentes: "false"
+          - corpo_job: {}
+    - entrada_padrao:
+        switch:
+          - condition: ${entrada == null}
+            assign:
+              - entrada: {}
+    # 1. Janela: o Workflow é o dono dela, e o Dataform recebe sempre o mesmo intervalo do job.
+    - resolver_janela:
+        switch:
+          - condition: ${not("inicio" in entrada) and not("fim" in entrada)}
+            steps:
+              - calcular_janela_movel:
+                  call: janela_movel
+                  result: janela
+              - modo_agendado:
+                  assign:
+                    - modo: "agendado"
+                    - data_inicio: ${janela.inicio}
+                    - data_fim: ${janela.fim}
+                    - ignorar_ausentes: "true"
+                    # Sem containerOverrides: o job calcula a mesma janela (exigir_publicados=False).
+                    - corpo_job: {}
+          - condition: ${"inicio" in entrada and "fim" in entrada}
+            steps:
+              - validar_periodo:
+                  switch:
+                    - condition: ${not(text.match_regex(entrada.inicio, "^[0-9]{4}-(0[1-9]|1[0-2])$")) or not(text.match_regex(entrada.fim, "^[0-9]{4}-(0[1-9]|1[0-2])$"))}
+                      raise: '${"período inválido (use AAAA-MM): " + json.encode_to_string(entrada)}'
+                    # O Workflows não compara texto com ">": AAAAMM vira número (formato já validado).
+                    - condition: ${int(text.replace_all(entrada.inicio, "-", "")) > int(text.replace_all(entrada.fim, "-", ""))}
+                      raise: '${"início depois do fim: " + json.encode_to_string(entrada)}'
+              - modo_manual:
+                  assign:
+                    - modo: "manual"
+                    - data_inicio: ${entrada.inicio + "-01"}
+                    - data_fim: ${entrada.fim + "-01"}
+                    - ignorar_ausentes: "false"
+                    # O período vira INGESTAO_INICIO/FIM no job (exigir_publicados=True).
+                    - corpo_job:
+                        overrides:
+                          containerOverrides:
+                            - env:
+                                - name: INGESTAO_INICIO
+                                  value: ${entrada.inicio}
+                                - name: INGESTAO_FIM
+                                  value: ${entrada.fim}
+          - condition: true
+            raise: '${"entrada inválida: use {} ou inicio e fim juntos (AAAA-MM); recebido " + json.encode_to_string(entrada)}'
+    - registrar_janela:
+        call: sys.log
+        args:
+          severity: INFO
+          json:
+            mensagem: "janela resolvida"
+            modo: ${modo}
+            data_inicio: ${data_inicio}
+            data_fim: ${data_fim}
+            ignorar_ausentes: ${ignorar_ausentes}
+    # 2. Ingestão. Sem except: se o job falhar, o Workflow falha aqui e o Dataform não roda.
+    #    skip_polling + executions.get: esperar pela operação exigiria run.operations.get no
+    #    projeto; o run.viewer da sa-workflows está só no Job (e cobre as execuções dele).
+    - executar_job:
+        try:
+          call: googleapis.run.v2.projects.locations.jobs.run
+          args:
+            name: ${job}
+            body: ${corpo_job}
+            connector_params:
+              skip_polling: true
+          result: operacao_job
+        retry: ${http.default_retry_non_idempotent}
+    - aguardar_job:
+        call: aguardar_execucao_job
+        args:
+          execucao: ${operacao_job.metadata.name}
+        result: execucao_job
+    # 3. Dataform: compila a main interna com a janela e roda bronze -> silver -> gold.
+    - compilar_dataform:
+        try:
+          call: http.post
+          args:
+            url: ${api_dataform + repositorio + "/compilationResults"}
+            auth:
+              type: OAuth2
+            body:
+              gitCommitish: "main"
+              codeCompilationConfig:
+                vars:
+                  data_inicio: ${data_inicio}
+                  data_fim: ${data_fim}
+                  gcs_bucket: ${sys.get_env("GCS_BUCKET")}
+                  ignorar_ausentes: ${ignorar_ausentes}
+          result: compilacao
+        retry: ${http.default_retry_non_idempotent}
+    - conferir_compilacao:
+        switch:
+          - condition: ${"compilationErrors" in compilacao.body}
+            raise: '${"erro de compilação do Dataform: " + json.encode_to_string(compilacao.body.compilationErrors)}'
+    - invocar_dataform:
+        try:
+          call: http.post
+          args:
+            url: ${api_dataform + repositorio + "/workflowInvocations"}
+            auth:
+              type: OAuth2
+            body:
+              compilationResult: ${compilacao.body.name}
+              invocationConfig:
+                serviceAccount: ${sys.get_env("DATAFORM_SA")}
+                includedTags: ["bronze", "silver", "gold"]
+          result: invocacao
+        retry: ${http.default_retry_non_idempotent}
+    - aguardar_dataform:
+        call: aguardar_dataform
+        args:
+          invocacao: ${api_dataform + invocacao.body.name}
+        result: estado_dataform
+    - concluir:
+        return:
+          modo: ${modo}
+          data_inicio: ${data_inicio}
+          data_fim: ${data_fim}
+          ignorar_ausentes: ${ignorar_ausentes}
+          execucao_job: ${execucao_job.name}
+          invocacao_dataform: ${invocacao.body.name}
+          estado_dataform: ${estado_dataform}
+
+# Os 5 meses anteriores ao mês atual, em UTC: a mesma regra de ingestion/periodo.py
+# (janela_movel), que o job aplica com date.today() no Cloud Run (também UTC).
+# Risco aceito: uma execução {} iniciada segundos antes de 00:00 UTC do dia 1 pode ver um mês
+# diferente do job. O cron (segunda, 6h em São Paulo = 9h UTC) nunca cai nessa borda.
+janela_movel:
+  steps:
+    - mes_atual:
+        assign:
+          - hoje: ${time.format(sys.now())}
+          # Mês lido dígito a dígito: evita depender de int("08") com zero à esquerda.
+          - mes_hoje: ${int(text.substring(hoje, 5, 6)) * 10 + int(text.substring(hoje, 6, 7))}
+          - atual: ${int(text.substring(hoje, 0, 4)) * 12 + mes_hoje - 1}
+    - calcular_inicio:
+        call: primeiro_dia
+        args:
+          indice: ${atual - 5}
+        result: inicio
+    - calcular_fim:
+        call: primeiro_dia
+        args:
+          indice: ${atual - 1}
+        result: fim
+    - devolver:
+        return:
+          inicio: ${inicio}
+          fim: ${fim}
+
+# Índice de mês (ano * 12 + mês - 1) -> "AAAA-MM-01", o valor da partição dt.
+primeiro_dia:
+  params: [indice]
+  steps:
+    - separar:
+        assign:
+          - ano: ${indice // 12}
+          - mes: ${indice % 12 + 1}
+          - mes_texto: ${string(mes)}
+    - completar_zero:
+        switch:
+          - condition: ${mes < 10}
+            assign:
+              - mes_texto: ${"0" + mes_texto}
+    - devolver:
+        return: ${string(ano) + "-" + mes_texto + "-01"}
+
+# Espera a execução do Cloud Run Job terminar e falha se ela não terminou com sucesso.
+aguardar_execucao_job:
+  params: [execucao]
+  steps:
+    - iniciar:
+        assign:
+          - esperas: 0
+    - consultar:
+        try:
+          call: googleapis.run.v2.projects.locations.jobs.executions.get
+          args:
+            name: ${execucao}
+          result: estado
+        retry: ${http.default_retry}
+    - terminou:
+        switch:
+          - condition: ${"completionTime" in estado}
+            next: avaliar
+          # 240 x 30 s = 2 h: acima do pior backfill esperado do job.
+          - condition: ${esperas >= 240}
+            raise: '${"job sem terminar após 2 h: " + execucao}'
+    - esperar:
+        call: sys.sleep
+        args:
+          seconds: 30
+    - contar_espera:
+        assign:
+          - esperas: ${esperas + 1}
+        next: consultar
+    - avaliar:
+        switch:
+          - condition: ${default(map.get(estado, "succeededCount"), 0) >= estado.taskCount}
+            return: ${estado}
+    - falhou:
+        raise: '${"execução do job falhou (o Dataform não roda): " + execucao + " " + json.encode_to_string(default(map.get(estado, "conditions"), "sem detalhes"))}'
+
+# Polling da invocação do Dataform com backoff (15 s dobrando até 120 s), limite de ~2 h.
+aguardar_dataform:
+  params: [invocacao]
+  steps:
+    - iniciar:
+        assign:
+          - intervalo: 15
+          - esperado: 0
+    - consultar:
+        try:
+          call: http.get
+          args:
+            url: ${invocacao}
+            auth:
+              type: OAuth2
+          result: resposta
+        retry: ${http.default_retry}
+    - avaliar:
+        switch:
+          - condition: ${resposta.body.state == "SUCCEEDED"}
+            return: "SUCCEEDED"
+          - condition: ${resposta.body.state == "FAILED" or resposta.body.state == "CANCELLED"}
+            next: listar_acoes
+          - condition: ${esperado >= 7200}
+            raise: '${"Dataform sem terminar após 2 h: " + invocacao}'
+    - esperar:
+        call: sys.sleep
+        args:
+          seconds: ${intervalo}
+    - aumentar_intervalo:
+        assign:
+          - esperado: ${esperado + intervalo}
+          - intervalo: ${intervalo * 2}
+    - limitar_intervalo:
+        switch:
+          - condition: ${intervalo > 120}
+            assign:
+              - intervalo: 120
+            next: consultar
+        next: consultar
+    # Falhou: junta as ações que falharam (e o motivo) na mensagem de erro do Workflow.
+    - listar_acoes:
+        try:
+          call: http.get
+          args:
+            url: ${invocacao + ":query"}
+            auth:
+              type: OAuth2
+          result: acoes
+        retry: ${http.default_retry}
+    - iniciar_falhas:
+        assign:
+          - falhas: []
+          - lista: ${map.get(acoes.body, "workflowInvocationActions")}
+    - sem_acoes:
+        switch:
+          - condition: ${lista == null}
+            next: falhou
+    - filtrar_falhas:
+        for:
+          value: acao
+          in: ${lista}
+          steps:
+            - guardar_falha:
+                switch:
+                  - condition: ${acao.state == "FAILED"}
+                    assign:
+                      - falhas: '${list.concat(falhas, acao.target.name + ": " + default(map.get(acao, "failureReason"), "sem motivo"))}'
+    - falhou:
+        raise: '${"Dataform terminou em " + resposta.body.state + ": " + json.encode_to_string(falhas)}'

@@ -60,6 +60,19 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 | `test_erro_de_compilacao_impede_a_execucao` | `tests/test_dataform_api.py` | Invocar o grafo (e gastar BigQuery) com um projeto que não compila |
 | `test_execucao_roda_sob_a_service_account_e_espera_terminar` | `tests/test_dataform_api.py` | Rodar o grafo com a identidade errada (não a `sa-dataform`) ou devolver antes do fim |
 | `test_execucao_com_falha_aponta_as_acoes_que_falharam` | `tests/test_dataform_api.py` | Uma falha no Dataform passar como sucesso ou sem dizer qual ação quebrou |
+| `test_workflow_recebe_um_parametro_de_entrada` | `tests/test_orquestracao.py` | A entrada do Scheduler (`{}`) ou do backfill não chegar ao Workflow |
+| `test_modo_agendado_chama_o_job_sem_overrides_e_ignora_meses_ausentes` | `tests/test_orquestracao.py` | A janela móvel falhar por mês ainda não publicado, ou o job perder a própria janela |
+| `test_modo_manual_injeta_o_periodo_no_job_e_e_estrito` | `tests/test_orquestracao.py` | Um backfill rodar a janela móvel ou pular um mês ausente em silêncio |
+| `test_janela_do_workflow_e_a_mesma_do_job` | `tests/test_orquestracao.py` | O Dataform processar meses diferentes dos que o job baixou na janela móvel |
+| `test_job_termina_antes_do_dataform_comecar` | `tests/test_orquestracao.py` | O Dataform rodar sobre um GCS incompleto (job ainda rodando ou com falha) |
+| `test_dataform_compila_a_main_com_as_4_vars_e_roda_sob_a_sa_dataform` | `tests/test_orquestracao.py` | O Dataform rodar com a janela padrão ou com a conta errada |
+| `test_polling_do_dataform_falha_em_failed_e_cancelled` | `tests/test_orquestracao.py` | O Workflow terminar com sucesso mesmo com o grafo do Dataform falho ou cancelado |
+| `test_toda_chamada_externa_tem_retry` | `tests/test_orquestracao.py` | Um 503 passageiro de uma API derrubar o pipeline inteiro |
+| `test_workflow_sem_projeto_bucket_ou_sa_fixos_e_sem_chamar_o_gcs` | `tests/test_orquestracao.py` | Nomes do dev irem para a produção, ou o Workflow precisar de IAM novo no bucket |
+| `test_scheduler_autentica_com_oauth_no_fuso_de_sao_paulo_e_manda_entrada_vazia` | `tests/test_orquestracao.py` | O 401 do OIDC na API do Workflows, ou o cron mandar um período fixo |
+| `test_scripts_de_deploy_nao_fixam_projeto_nem_usam_chave` | `tests/test_orquestracao.py` | O deploy apontar para o projeto errado ou usar chave JSON |
+| `test_ignorar_ausentes_e_falso_por_padrao` | `tests/test_orquestracao.py` | Um backfill manual (sem a var) pular um mês ausente em vez de falhar |
+| `test_procedure_da_bronze_so_pula_arquivo_inexistente_com_a_flag` | `tests/test_orquestracao.py` | A `bronze` tratar qualquer erro de carga (permissão, schema) como "mês ausente" |
 
 ## Regras
 - Todo teste tem uma docstring de uma linha no formato "Protege contra …".

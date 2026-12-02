@@ -10,7 +10,7 @@ O diagrama visual, com ícones, está em `docs/arquitetura.excalidraw` (abra em 
 
 ```mermaid
 flowchart LR
-    SCH["Cloud Scheduler<br/>cron OIDC · sa-scheduler"] --> WF["Cloud Workflows<br/>sa-workflows"]
+    SCH["Cloud Scheduler<br/>cron OAuth · sa-scheduler"] --> WF["Cloud Workflows<br/>sa-workflows"]
     WF -->|"1. executa e aguarda"| CRJ["Cloud Run Job ingestao-yellow<br/>Python, cópia fiel · sa-ingestao"]
     TLC["TLC / CloudFront<br/>parquet mensal + zonas"] -->|"HTTP streaming,<br/>retry e backoff"| CRJ
     CRJ --> GCS[("GCS nyc-taxi-lab-dev-raw<br/>raw/yellow/dt=AAAA-MM-01/")]
@@ -23,7 +23,7 @@ flowchart LR
     CRJ & WF & DF -.stdout / logs.-> LOG["Cloud Logging"]
 ```
 
-1. O **Scheduler** dispara o **Workflow** por OIDC.
+1. O **Scheduler** dispara o **Workflow** com um token OAuth da `sa-scheduler` (a API `workflowexecutions.googleapis.com` recusa OIDC com 401).
 2. O Workflow executa o **Cloud Run Job** e **aguarda** o término. Se o job falhar (exit code diferente de 0), o pipeline para antes do Dataform.
 3. O job confere os meses na TLC, baixa os que faltam e grava no GCS **sem alterar o arquivo**. Ele não acessa o BigQuery.
 4. O Workflow **compila e invoca o Dataform** e aguarda o término. O Dataform materializa `bronze` → `silver` → `gold` e roda as assertions.
@@ -116,16 +116,18 @@ gs://nyc-taxi-lab-dev-raw/
 
 ## 7. Orquestração (Híbrida: Rotina + Backfill)
 
-- **Workflow** (`scheduling/pipeline.yaml`), dono único da janela temporal:
+- **Workflow** (`scheduling/pipeline.yaml`, deploy por `scheduling/workflow.sh`), dono único da janela temporal. Sem nomes fixos: o projeto e a região são os do próprio Workflow, e `JOB_INGESTAO`, `DATAFORM_REPO`, `DATAFORM_SA` e `GCS_BUCKET` vêm das variáveis de ambiente do deploy:
   1. **Resolução da janela:**
      - **Modo Scheduler (payload `{}` vazio):** chama o Cloud Run Job **sem `containerOverrides`** (usando a janela móvel nativa de 5 meses do Job, que tolera meses ainda não publicados com `exigir_publicados=False`) e calcula o mesmo intervalo `[data_inicio, data_fim]` para o Dataform.
      - **Modo Backfill manual (`{"inicio": "AAAA-MM", "fim": "AAAA-MM"}`):** injeta `INGESTAO_INICIO` e `INGESTAO_FIM` via `containerOverrides` no Cloud Run Job (`exigir_publicados=True`) e repassa o mesmo intervalo ao Dataform.
   2. Executar o job `ingestao-yellow` aguardando o fim (`exit 0`).
-  3. Criar um *compilation result* do Dataform a partir da branch interna `"gitCommitish": "main"`, passando `data_inicio` e `data_fim` em `codeCompilationConfig.vars`.
+     - Esperar o job com `jobs.run` + `connector_params.skip_polling` e polling em `jobs.executions.get`, porque o `run.viewer` da `sa-workflows` está só no Job. O polling padrão do conector pediria `run.operations.get` no projeto. Se o job falhar, o Workflow falha ali e o Dataform não roda.
+  3. Criar um *compilation result* do Dataform a partir da branch interna `"gitCommitish": "main"`, passando `data_inicio`, `data_fim`, `gcs_bucket` e `ignorar_ausentes` em `codeCompilationConfig.vars`, e invocar com `includedTags: [bronze, silver, gold]` sob a `sa-dataform`.
   4. Criar uma *workflow invocation* e fazer polling (`GET` em loop) até `state == "SUCCEEDED"` (falhando em `FAILED`/`CANCELLED`).
 
   Cada passo tem `try/retry`. A `sa-workflows` usa `roles/run.jobsExecutorWithOverrides` + `roles/run.viewer` no Job e `roles/iam.serviceAccountUser` sobre `sa-ingestao` e `sa-dataform`.
-- **Scheduler:** cron com fuso `America/Sao_Paulo`, autenticado por OIDC com a `sa-scheduler`. A frequência (semanal ou quinzenal) é decidida no passo 12. Com a janela de 5 meses, qualquer uma das duas pega a publicação da TLC.
+- **Scheduler:** `pipeline-yellow-cron` (`scheduling/scheduler.sh`), toda segunda às 6h no fuso `America/Sao_Paulo`, com OAuth (`--oauth-service-account-email`) da `sa-scheduler` e corpo `{"argument": "{}"}` (modo agendado). Com a janela de 5 meses, a frequência semanal pega a publicação da TLC.
+- **Mês ainda não publicado (sem IAM novo):** o Workflow não lê o GCS. No modo agendado, ele passa `ignorar_ausentes: "true"` ao Dataform. A procedure da `bronze` então pula o mês cujo `LOAD DATA` falha com "arquivo inexistente", desde que ele esteja no fim da janela e que pelo menos um mês tenha carregado. As assertions cobram só os meses carregados. No backfill manual (`"false"`), a falha é estrita.
 
 ## 8. CI/CD
 
