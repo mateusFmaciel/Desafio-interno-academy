@@ -1,0 +1,296 @@
+{
+  "fonte": {
+    "parquet": {
+      "nome": "yellow_tripdata_2022-01.parquet",
+      "bytes": 38139949,
+      "sha256": "797d6f008e67c3e3371b7f957ab97dbc2b38a9fb0ac083cb5eae4b0297b32372"
+    },
+    "zonas": {
+      "nome": "taxi_zone_lookup.csv",
+      "bytes": 12331,
+      "sha256": "1a99e105092230f8620f301edcca7f80d3080642ff404d28ed957d3fa222c8ed"
+    }
+  },
+  "duckdb": "2.0.1",
+  "base": "Q1–Q5: trips deduplicada pela Q5. Q6–Q9: deduplicada e aprovada pelas 11 regras da silver (docs/dashboard-spec.md, seção 2), como silver.yellow_viagens.",
+  "respostas": {
+    "Q1": {
+      "colunas": [
+        "linhas",
+        "menor_embarque",
+        "maior_embarque",
+        "colunas"
+      ],
+      "linhas": [
+        [
+          2452562,
+          "2008-12-31T22:23:09",
+          "2022-05-18T20:41:57",
+          [
+            "VendorID",
+            "tpep_pickup_datetime",
+            "tpep_dropoff_datetime",
+            "passenger_count",
+            "trip_distance",
+            "RatecodeID",
+            "store_and_fwd_flag",
+            "PULocationID",
+            "DOLocationID",
+            "payment_type",
+            "fare_amount",
+            "extra",
+            "mta_tax",
+            "tip_amount",
+            "tolls_amount",
+            "improvement_surcharge",
+            "total_amount",
+            "congestion_surcharge",
+            "airport_fee"
+          ]
+        ]
+      ]
+    },
+    "Q2": {
+      "colunas": [
+        "corridas",
+        "soma_total_amount",
+        "media_trip_distance"
+      ],
+      "linhas": [
+        [
+          88301,
+          1614392.79000098,
+          8.862746175015046
+        ]
+      ]
+    },
+    "Q3": {
+      "colunas": [
+        "payment_type",
+        "corridas",
+        "soma_total_amount",
+        "ticket_medio"
+      ],
+      "linhas": [
+        [
+          1,
+          1874868,
+          36992875.96013759,
+          19.730922902379042
+        ],
+        [
+          2,
+          493186,
+          8138807.899934983,
+          16.50251203386751
+        ],
+        [
+          0,
+          71503,
+          1717181.7100000882,
+          24.01551976840256
+        ],
+        [
+          3,
+          8666,
+          126680.40000001682,
+          14.618093699517289
+        ],
+        [
+          4,
+          4338,
+          435736.959999979,
+          100.44650991239719
+        ],
+        [
+          5,
+          1,
+          11.8,
+          11.8
+        ]
+      ]
+    },
+    "Q4": {
+      "colunas": [
+        "corridas_invalidas",
+        "falha_distancia",
+        "falha_valor",
+        "falha_ordem",
+        "falha_duracao",
+        "falha_origem",
+        "falha_destino"
+      ],
+      "linhas": [
+        [
+          78559,
+          27883,
+          2042,
+          2447,
+          30278,
+          29586,
+          25792
+        ]
+      ]
+    },
+    "Q5": {
+      "colunas": [
+        "corridas",
+        "soma_total_amount"
+      ],
+      "linhas": [
+        [
+          2452562,
+          47411294.729664005
+        ]
+      ]
+    },
+    "Q6": {
+      "colunas": [
+        "location_id",
+        "zona",
+        "borough",
+        "corridas"
+      ],
+      "linhas": [
+        [
+          236,
+          "Upper East Side North",
+          "Manhattan",
+          121741
+        ],
+        [
+          237,
+          "Upper East Side South",
+          "Manhattan",
+          104786
+        ],
+        [
+          141,
+          "Lenox Hill West",
+          "Manhattan",
+          77101
+        ],
+        [
+          239,
+          "Upper West Side South",
+          "Manhattan",
+          73914
+        ],
+        [
+          161,
+          "Midtown Center",
+          "Manhattan",
+          73366
+        ]
+      ]
+    },
+    "Q7": {
+      "colunas": [
+        "dia",
+        "embarques_dia",
+        "hora",
+        "embarques_hora"
+      ],
+      "linhas": [
+        [
+          "2022-01-21",
+          97673,
+          18,
+          7309
+        ]
+      ]
+    },
+    "Q8": {
+      "colunas": [
+        "borough",
+        "corridas_validas",
+        "percentual"
+      ],
+      "linhas": [
+        [
+          "Manhattan",
+          2184852,
+          92.04977344110416
+        ],
+        [
+          "Queens",
+          174153,
+          7.337222015078648
+        ],
+        [
+          "Brooklyn",
+          11669,
+          0.4916254310517346
+        ],
+        [
+          "Bronx",
+          2773,
+          0.11682897594536465
+        ],
+        [
+          "Staten Island",
+          95,
+          0.004002435165816676
+        ],
+        [
+          "EWR",
+          13,
+          0.0005477016542696503
+        ]
+      ]
+    },
+    "Q9": {
+      "colunas": [
+        "borough",
+        "location_id",
+        "zona",
+        "corridas",
+        "media_total_amount"
+      ],
+      "linhas": [
+        [
+          "Bronx",
+          81,
+          "Eastchester",
+          157,
+          56.510891719745274
+        ],
+        [
+          "Brooklyn",
+          55,
+          "Coney Island",
+          308,
+          56.04347402597387
+        ],
+        [
+          "EWR",
+          1,
+          "Newark Airport",
+          3583,
+          97.98022606753871
+        ],
+        [
+          "Manhattan",
+          128,
+          "Inwood Hill Park",
+          121,
+          40.04719008264466
+        ],
+        [
+          "Queens",
+          132,
+          "JFK Airport",
+          15751,
+          63.019059107353726
+        ],
+        [
+          "Staten Island",
+          206,
+          "Saint George/New Brighton",
+          53,
+          85.03207547169809
+        ]
+      ]
+    }
+  }
+}

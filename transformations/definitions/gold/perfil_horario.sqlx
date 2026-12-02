@@ -1,0 +1,49 @@
+config {
+  type: "incremental",
+  // Sem full refresh: ele recriaria a tabela só com a janela e apagaria o histórico.
+  protected: true,
+  schema: "gold",
+  name: "perfil_horario",
+  tags: ["gold"],
+  dependOnDependencyAssertions: true,
+  bigquery: { partitionBy: "dt" },
+  description: "Corridas aprovadas por dia de embarque e hora (Q7 e mapa de calor dia da semana × hora). O grão tem a data (não só o dia da semana) para a Q7 achar a hora de pico dentro do dia de pico; o Looker agrega por dia_semana.",
+  columns: {
+    hora_embarque: "Hora do embarque (0–23), no horário local de NYC registrado pela TLC.",
+    dia_semana: "1 = domingo ... 7 = sábado (DAYOFWEEK do BigQuery).",
+    nome_dia_semana: "Nome do dia da semana em português.",
+    soma_trip_distance: "Velocidade média (mph) = soma_trip_distance / (soma_duracao_min / 60)."
+  },
+  assertions: {
+    uniqueKey: ["dt", "data_embarque", "hora_embarque"],
+    nonNull: ["dt", "data_embarque", "hora_embarque", "dia_semana", "nome_dia_semana"],
+    rowConditions: [
+      "hora_embarque BETWEEN 0 AND 23",
+      "dia_semana BETWEEN 1 AND 7",
+      "qtd_corridas > 0",
+      "data_embarque BETWEEN DATE_SUB(dt, INTERVAL 1 DAY) AND DATE_ADD(LAST_DAY(dt), INTERVAL 1 DAY)"
+    ]
+  }
+}
+
+js {
+  const { filtroJanela } = require("includes/silver");
+  const { metricasCorridas } = require("includes/gold");
+  const vars = dataform.projectConfig.vars;
+}
+
+pre_operations {
+  ${when(incremental(), `DELETE FROM ${self()} WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}`)}
+}
+
+SELECT
+  dt,
+  data_embarque,
+  EXTRACT(HOUR FROM embarque) AS hora_embarque,
+  EXTRACT(DAYOFWEEK FROM data_embarque) AS dia_semana,
+  ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'][
+    OFFSET(EXTRACT(DAYOFWEEK FROM data_embarque) - 1)] AS nome_dia_semana,
+  ${metricasCorridas()}
+FROM ${ref("silver", "yellow_viagens")}
+WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}
+GROUP BY dt, data_embarque, hora_embarque

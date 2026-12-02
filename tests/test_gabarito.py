@@ -1,12 +1,21 @@
 """Bordas das regras do desafio SQL, com tabelas sintéticas em memória (sem o parquet real)."""
 
 import json
-from datetime import datetime, timedelta
+import re
+from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import duckdb
 import pytest
 
-from tests.gabarito.gabarito import ARQUIVO_ESPERADO, consultas, executar
+from tests.gabarito.gabarito import (
+    _REGRAS_SILVER,
+    ARQUIVO_ESPERADO,
+    ARQUIVO_ESPERADO_DEDUP,
+    consultas,
+    executar,
+    responder_deduplicado,
+)
 
 EMBARQUE = datetime(2022, 1, 15, 10, 0)
 COLUNAS_TRIPS = (
@@ -17,6 +26,7 @@ COLUNAS_TRIPS = (
     "PULocationID",
     "DOLocationID",
     "payment_type",
+    "tip_amount",
     "total_amount",
 )
 
@@ -28,7 +38,7 @@ def con():
     con.execute(
         "CREATE TABLE trips (VendorID BIGINT, tpep_pickup_datetime TIMESTAMP,"
         " tpep_dropoff_datetime TIMESTAMP, trip_distance DOUBLE, PULocationID BIGINT,"
-        " DOLocationID BIGINT, payment_type BIGINT, total_amount DOUBLE)"
+        " DOLocationID BIGINT, payment_type BIGINT, tip_amount DOUBLE, total_amount DOUBLE)"
     )
     con.execute(
         "CREATE TABLE zones (LocationID BIGINT, Borough VARCHAR, Zone VARCHAR,"
@@ -52,6 +62,7 @@ def corrida(duracao_s: int = 600, **campos) -> dict:
         "PULocationID": 100,
         "DOLocationID": 100,
         "payment_type": 1,
+        "tip_amount": 0.0,
         "total_amount": 15.0,
     }
     return base | campos
@@ -227,3 +238,122 @@ def test_json_de_referencia_de_2022_01_esta_versionado():
     assert sum(linha[2] for linha in q8) == pytest.approx(100)
     assert respostas["Q5"]["linhas"][0][0] <= total_linhas
     assert all(linha[3] >= 50 for linha in respostas["Q9"]["linhas"])
+
+
+# --- 2ª referência: a base que a gold enxerga (deduplicada; Q6–Q9 só com as aprovadas) ---
+DT = date(2022, 1, 1)
+
+
+def test_deduplicado_q1_a_q5_contam_cada_chave_da_q5_uma_vez(con):
+    """Protege contra a 2ª referência somar as duplicatas que a silver removeu."""
+    inserir(con, corrida(total_amount=10.0), corrida(total_amount=30.0))  # mesma chave
+    inserir(con, corrida(VendorID=2, total_amount=5.0))
+
+    respostas = responder_deduplicado(con, DT)
+
+    assert respostas["Q1"]["linhas"][0][0] == 2
+    assert respostas["Q3"]["linhas"] == [[1, 2, 35.0, 17.5]]
+    assert respostas["Q5"]["linhas"] == [[2, 35.0]]
+
+
+def test_deduplicado_q6_a_q9_ignoram_quem_falha_uma_regra_extra_da_silver(con):
+    """Protege contra a referência de Q6–Q9 incluir corridas que a silver pôs em quarentena.
+
+    Cada corrida extra passa na Q4, mas quebra uma das 5 regras que só a silver aplica.
+    Na Q2 (todas as corridas do dia) elas continuam contando.
+    """
+    zonas(con, (1, "Manhattan", "M1"), (100, "Queens", "Q100"))  # 100: embarque padrão
+
+    def no_minuto(minuto: int, **campos) -> dict:  # chaves da Q5 distintas: nada se deduplica
+        return corrida(
+            DOLocationID=1, tpep_pickup_datetime=EMBARQUE.replace(minute=minuto), **campos
+        )
+
+    inserir(con, no_minuto(1), no_minuto(2), no_minuto(3))
+    extras = [
+        no_minuto(4, tip_amount=-1.0),  # gorjeta_negativa
+        no_minuto(5, trip_distance=151.0, duracao_s=10000),  # distancia_extrema
+        no_minuto(6, trip_distance=50.0, duracao_s=600),  # velocidade_extrema
+        no_minuto(7, total_amount=1000.01),  # valor_extremo
+        corrida(DOLocationID=1, tpep_pickup_datetime=datetime(2022, 3, 1, 10)),  # outlier_data_dt
+    ]
+    inserir(con, *extras)
+
+    respostas = responder_deduplicado(con, DT)
+
+    assert respostas["Q2"]["linhas"][0][0] == 7  # 3 + 4 extras no dia 15 (sem a de março)
+    assert respostas["Q6"]["linhas"] == [[1, "M1", "Manhattan", 3]]
+    assert respostas["Q8"]["linhas"] == [["Queens", 3, 100.0]]
+
+
+def test_deduplicado_outlier_de_data_aceita_um_dia_antes_e_um_depois_do_mes(con):
+    """Protege contra errar as bordas da regra 7 (dt − 1 dia até o último dia do mês + 1 dia)."""
+    zonas(con, (1, "Manhattan", "M1"))
+    for dia in [datetime(2021, 12, 31, 10), datetime(2022, 2, 1, 10)]:  # dentro
+        inserir(con, corrida(DOLocationID=1, tpep_pickup_datetime=dia))
+    for dia in [datetime(2021, 12, 30, 10), datetime(2022, 2, 2, 10)]:  # fora
+        inserir(con, corrida(DOLocationID=1, tpep_pickup_datetime=dia))
+
+    assert responder_deduplicado(con, DT)["Q6"]["linhas"] == [[1, "M1", "Manhattan", 2]]
+
+
+def test_deduplicado_nao_altera_as_tabelas_da_conexao(con):
+    """Protege contra a 2ª referência trocar `trips` e estragar a 1ª (gerada na mesma conexão)."""
+    inserir(con, corrida(), vezes=2)
+
+    responder_deduplicado(con, DT)
+
+    assert con.execute("SELECT COUNT(*) FROM trips").fetchone() == (2,)
+    assert con.execute("SELECT current_schema()").fetchone() == ("main",)
+
+
+def test_json_deduplicado_de_2022_01_esta_versionado():
+    """Protege contra a 2ª referência sumir do Git ou divergir da silver validada na GCP."""
+    esperado = json.loads(ARQUIVO_ESPERADO_DEDUP.read_text(encoding="utf-8"))
+    respostas = esperado["respostas"]
+
+    assert list(respostas) == [f"Q{n}" for n in range(1, 10)]
+    unicas = respostas["Q1"]["linhas"][0][0]
+    assert unicas == 2_452_562  # silver: aprovadas + quarentena
+    assert respostas["Q5"]["linhas"][0][0] == unicas  # nada mais a deduplicar
+    assert respostas["Q4"]["linhas"][0][0] == 78_559  # EDA: 6 regras da Q4 sobre a deduplicada
+    assert sum(linha[1] for linha in respostas["Q8"]["linhas"]) == 2_373_555  # aprovadas
+    assert sum(linha[2] for linha in respostas["Q8"]["linhas"]) == pytest.approx(100)
+    assert sum(linha[1] for linha in respostas["Q3"]["linhas"]) == unicas
+
+
+def test_deduplicado_nulo_nas_regras_extras_nao_reprova_mas_embarque_nulo_reprova(con):
+    """Protege contra as regras 9–12 reprovarem por nulo (só as 1–7 reprovam nulo)."""
+    zonas(con, (1, "Manhattan", "M1"), (100, "Queens", "Q100"))
+    inserir(con, corrida(DOLocationID=1, tip_amount=None))  # gorjeta nula: aprovada
+    sem_embarque = corrida(DOLocationID=1) | {"tpep_pickup_datetime": None}
+    inserir(con, sem_embarque)  # ordem, duração e outlier_data_dt falham
+
+    assert responder_deduplicado(con, DT)["Q6"]["linhas"] == [[1, "M1", "Manhattan", 1]]
+
+
+def test_deduplicado_velocidade_de_exatamente_80_mph_passa(con):
+    """Protege contra a borda de 80 mph divergir da silver por arredondamento de ponto flutuante."""
+    zonas(con, (1, "Manhattan", "M1"), (100, "Queens", "Q100"))
+    inserir(con, corrida(DOLocationID=1, trip_distance=20.0, duracao_s=900))  # 80 mph: passa
+    inserir(
+        con,
+        corrida(
+            DOLocationID=1,
+            tpep_pickup_datetime=EMBARQUE.replace(minute=1),
+            trip_distance=20.01,
+            duracao_s=900,
+        ),
+    )  # 80,04 mph: reprova
+
+    assert responder_deduplicado(con, DT)["Q6"]["linhas"] == [[1, "M1", "Manhattan", 1]]
+
+
+def test_regras_do_gabarito_sao_as_mesmas_da_silver():
+    """Protege contra mudar uma regra só no Dataform (ou só aqui) e a conferência seguir verde."""
+    silver_js = (Path(__file__).parent.parent / "transformations/includes/silver.js").read_text(
+        encoding="utf-8"
+    )
+    bloco = silver_js[silver_js.index("const REGRAS = [") : silver_js.index("];")]
+
+    assert re.findall(r'\[\s*"(\w+)",', bloco) == list(_REGRAS_SILVER)

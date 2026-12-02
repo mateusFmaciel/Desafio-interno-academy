@@ -158,7 +158,7 @@ def _conferir(resposta: httpx.Response) -> httpx.Response:
     return resposta
 
 
-def cliente_autenticado() -> httpx.Client:
+def cliente_autenticado(base_url: str = API) -> httpx.Client:
     """Cliente HTTP com o token do ADC (impersonation local; metadata server na GCP)."""
     import google.auth
     import google.auth.transport.requests
@@ -166,7 +166,7 @@ def cliente_autenticado() -> httpx.Client:
     credenciais, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
     credenciais.refresh(google.auth.transport.requests.Request())
     return httpx.Client(
-        base_url=API,
+        base_url=base_url,
         headers={"Authorization": f"Bearer {credenciais.token}"},
         timeout=httpx.Timeout(60.0, connect=10.0),
     )

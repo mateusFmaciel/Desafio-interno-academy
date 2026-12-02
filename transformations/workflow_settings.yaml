@@ -1,4 +1,4 @@
-# Projeto Dataform do pipeline Yellow Taxi (bronze -> silver; a gold vem no próximo ciclo).
+# Projeto Dataform do pipeline Yellow Taxi (bronze -> silver -> gold).
 # Nomes de projeto e bucket ficam só aqui: os .sqlx usam ref() e dataform.projectConfig.vars.
 defaultProject: nyc-taxi-lab-dev
 defaultLocation: us-central1

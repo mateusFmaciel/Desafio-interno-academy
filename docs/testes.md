@@ -35,6 +35,22 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 | `test_q7_pico_conta_so_validas_e_empate_fica_com_a_menor_hora` | `tests/test_gabarito.py` | O pico de dia contar corridas inválidas ou o empate da hora não cair na menor |
 | `test_q8_percentual_sobre_as_validas_sem_perder_zona_desconhecida` | `tests/test_gabarito.py` | A Q8 contar inválidas ou sumir com a corrida cuja zona não existe (o total precisa fechar 100%) |
 | `test_json_de_referencia_de_2022_01_esta_versionado` | `tests/test_gabarito.py` | O gabarito de 2022-01 sumir do Git, ganhar a coluna `dt` do caminho local ou ficar inconsistente (Q8 = Q1 − Q4 inválidas, percentuais somam 100, Q9 ≥ 50) |
+| `test_deduplicado_q1_a_q5_contam_cada_chave_da_q5_uma_vez` | `tests/test_gabarito.py` | A 2ª referência (a da `gold`) somar as duplicatas que a `silver` removeu |
+| `test_deduplicado_q6_a_q9_ignoram_quem_falha_uma_regra_extra_da_silver` | `tests/test_gabarito.py` | A referência de Q6–Q9 incluir corridas que a `silver` pôs em quarentena pelas 5 regras extras (e a Q2 deixar de contá-las) |
+| `test_deduplicado_outlier_de_data_aceita_um_dia_antes_e_um_depois_do_mes` | `tests/test_gabarito.py` | Errar as bordas da regra 7 (`dt` − 1 dia até o último dia do mês + 1 dia) |
+| `test_deduplicado_nao_altera_as_tabelas_da_conexao` | `tests/test_gabarito.py` | A 2ª referência trocar `trips` e estragar a 1ª, gerada na mesma conexão |
+| `test_deduplicado_nulo_nas_regras_extras_nao_reprova_mas_embarque_nulo_reprova` | `tests/test_gabarito.py` | As regras 9–12 reprovarem por nulo (só as 1–7 reprovam nulo) |
+| `test_deduplicado_velocidade_de_exatamente_80_mph_passa` | `tests/test_gabarito.py` | A borda de 80 mph divergir da `silver` por arredondamento de ponto flutuante |
+| `test_regras_do_gabarito_sao_as_mesmas_da_silver` | `tests/test_gabarito.py` | Mudar uma regra só no Dataform (ou só no gabarito) e a conferência continuar verde |
+| `test_json_deduplicado_de_2022_01_esta_versionado` | `tests/test_gabarito.py` | A 2ª referência sumir do Git ou divergir da `silver` validada (2.452.562 únicas, 78.559 inválidas da Q4, 2.373.555 aprovadas) |
+| `test_consultar_converte_os_tipos_que_a_api_manda_como_texto` | `tests/test_conferir_gold.py` | Comparar `'2452562'` (texto da API REST) com `2452562` e acusar uma diferença falsa |
+| `test_consultar_recusa_resultado_paginado` | `tests/test_conferir_gold.py` | Comparar só a 1ª página e aprovar um resultado truncado em silêncio |
+| `test_consultar_espera_o_job_terminar` | `tests/test_conferir_gold.py` | Ler uma resposta vazia quando a consulta passa do tempo da 1ª chamada |
+| `test_dry_run_devolve_so_os_bytes_estimados` | `tests/test_conferir_gold.py` | A estimativa de custo executar a consulta de verdade |
+| `test_comparar_tolera_float_ate_1e_9_relativo_e_exige_contagem_exata` | `tests/test_conferir_gold.py` | Reprovar a `gold` pela ordem da soma em ponto flutuante, ou aprovar 1 corrida a mais |
+| `test_comparar_q1_ignora_a_lista_de_colunas_do_arquivo` | `tests/test_conferir_gold.py` | Exigir da `gold` a lista de colunas do parquet, que ela não guarda |
+| `test_comparar_acusa_linha_faltando_e_coluna_diferente` | `tests/test_conferir_gold.py` | Um top 5 com 4 linhas, ou uma coluna renomeada, passar como igual |
+| `test_conferencia_sql_tem_as_nove_questoes_e_so_le_a_gold_de_2022_01` | `tests/test_conferir_gold.py` | Pular uma questão, ou a conferência varrer a `silver`/`bronze` (custo) |
 | `test_arquivos_locais_levam_so_o_projeto_dataform` | `tests/test_dataform_api.py` | Enviar ao repositório do Dataform o wrapper Docker, `node_modules` ou outro arquivo fora do projeto |
 | `test_workspace_ausente_e_criado` | `tests/test_dataform_api.py` | A sincronização falhar na 1ª vez, quando o workspace ainda não existe |
 | `test_sincronizar_escreve_comita_e_faz_push` | `tests/test_dataform_api.py` | Os arquivos ficarem só no workspace, sem chegar à `main` do repositório do Dataform |
