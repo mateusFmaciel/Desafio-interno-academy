@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Cria ou atualiza o Cloud Scheduler pipeline-yellow-cron (passo 12): dispara o Workflow
-# pipeline-yellow com entrada {} (janela móvel de 5 meses) uma vez por semana.
+# pipeline-yellow com entrada {} uma vez por semana. O Workflow faz o catch-up pelo watermark:
+# confere na TLC os meses seguintes ao último processado e roda só o lote novo (sem mês
+# novo, encerra antes do job e do Dataform).
 #
 # Uso:  GCP_PROJECT=<projeto> bash scheduling/scheduler.sh          (cria/atualiza, ativo)
 #       PAUSADO=1 GCP_PROJECT=<projeto> bash scheduling/scheduler.sh (cria/atualiza e pausa)
@@ -19,14 +21,15 @@ REGIAO="${GCP_REGION:-us-central1}"
 WORKFLOW="${WORKFLOW_NAME:-pipeline-yellow}"
 CRON_JOB="${SCHEDULER_JOB:-pipeline-yellow-cron}"
 SCHEDULER_SA="${SCHEDULER_SA:-sa-scheduler@${GCP_PROJECT}.iam.gserviceaccount.com}"
-# Segunda-feira, 6h em São Paulo. A janela de 5 meses pega a publicação atrasada da TLC.
+# Segunda-feira, 6h em São Paulo. Uma publicação atrasada da TLC entra na semana seguinte:
+# o watermark só avança depois do Dataform em SUCCEEDED.
 AGENDA="${SCHEDULER_CRON:-0 6 * * 1}"
 GCLOUD="${GCLOUD:-gcloud}"
 
 URI="https://workflowexecutions.googleapis.com/v1/projects/${GCP_PROJECT}/locations/${REGIAO}/workflows/${WORKFLOW}/executions"
 
 # Corpo por arquivo: no Windows, o cmd.exe estraga aspas e vírgulas na linha de comando.
-# "argument" é o JSON da entrada do Workflow, como texto: {} = modo agendado.
+# "argument" é o JSON da entrada do Workflow, como texto: {} = modo agendado (só mapa vazio).
 corpo="$(mktemp)"
 trap 'rm -f "$corpo"' EXIT
 printf '%s' '{"argument": "{}"}' > "$corpo"

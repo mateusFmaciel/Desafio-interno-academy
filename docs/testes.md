@@ -67,6 +67,8 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 | `test_agendado_com_um_mes_novo_processa_e_avanca_o_watermark` | `tests/test_orquestracao.py` | O mês novo não ser processado, ou o watermark não avançar |
 | `test_agendado_com_tres_meses_novos_processa_o_lote_numa_execucao` | `tests/test_orquestracao.py` | Processar um mês por semana quando a TLC publica vários de uma vez |
 | `test_falha_no_dataform_nao_avanca_o_watermark` | `tests/test_orquestracao.py` | Marcar como processado um mês cujo Dataform terminou em `FAILED` ou `CANCELLED` (two-phase commit) |
+| `test_invocacao_sem_state_continua_esperando_ate_terminar` | `tests/test_orquestracao.py` | O proto3 (enum 0 sem a chave `state`) derrubar o polling do Dataform com KeyError |
+| `test_falha_no_dataform_mostra_o_motivo_real_mesmo_com_acao_sem_state` | `tests/test_orquestracao.py` | Perder o `failureReason` real quando outra ação vem sem `state` (PENDING omitido) ou sem `target` |
 | `test_falha_no_job_nao_chama_o_dataform_nem_avanca_o_watermark` | `tests/test_orquestracao.py` | O Dataform rodar sobre um GCS incompleto depois de o job falhar |
 | `test_403_passageiro_no_head_e_repetido_antes_de_concluir` | `tests/test_orquestracao.py` | Um rate limit do CloudFront (403 passageiro) ser lido como "mês não publicado" |
 | `test_5xx_persistente_no_head_falha_o_workflow` | `tests/test_orquestracao.py` | Uma TLC fora do ar ser lida como "nada publicado" e o Workflow sair com sucesso falso |
@@ -74,13 +76,14 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 | `test_agendado_sem_candidatos_nem_consulta_a_tlc` | `tests/test_orquestracao.py` | Fazer `HEAD` (ou rodar o job) quando o watermark já está em dia ou à frente do relógio |
 | `test_agendado_atravessa_a_virada_do_ano` | `tests/test_orquestracao.py` | Errar o mês seguinte a dezembro (2026-12 → 2027-01) |
 | `test_workspace_existente_sem_arquivo_usa_o_watermark_inicial` | `tests/test_orquestracao.py` | Depender do código de erro do `readFile` para arquivo ausente (a existência vem do `queryDirectoryContents`) |
-| `test_watermark_invalido_falha_sem_rodar_nada` | `tests/test_orquestracao.py` | Um watermark adulterado ou malformado virar uma janela absurda |
+| `test_watermark_invalido_falha_sem_rodar_nada` | `tests/test_orquestracao.py` | Um watermark adulterado, malformado, que não é texto ou abaixo de 2010-12 (o agendado buscaria o legado) virar uma janela absurda |
 | `test_sem_watermark_usa_o_inicial_e_cria_o_workspace_de_estado` | `tests/test_orquestracao.py` | A 1ª execução agendada falhar porque o workspace `estado-scheduler` e o `watermark.json` ainda não existem |
 | `test_backfill_manual_esparso_nao_le_nem_grava_o_watermark` | `tests/test_orquestracao.py` | Um backfill histórico (ex.: 2015) mexer no ponteiro do agendamento |
 | `test_backfill_antes_de_2011_e_bloqueado` | `tests/test_orquestracao.py` | Baixar o legado 2009–2010 (`raw/yellow_legacy/`), que quebra a `bronze` |
 | `test_backfill_a_partir_de_2011_01_e_aceito` | `tests/test_orquestracao.py` | O bloqueio do legado barrar também o 1º mês da era 2011+ |
+| `test_backfill_manual_aceita_12_meses_e_recusa_13` | `tests/test_orquestracao.py` | Um intervalo manual acidental gigante estourar a cota do BigQuery (teto de 12 meses por execução) |
 | `test_branch_opcional_vira_o_gitcommitish_do_dataform` | `tests/test_orquestracao.py` | Testar uma branch do Dataform e, sem perceber, compilar a `main` (e o `WARNING` de branch fora da `main` sumir) |
-| `test_entrada_invalida_falha_antes_de_qualquer_chamada` | `tests/test_orquestracao.py` | Uma entrada malformada (período invertido, formato, sem fim, branch sem período ou suspeita) disparar o job, o Dataform ou o watermark |
+| `test_entrada_invalida_falha_antes_de_qualquer_chamada` | `tests/test_orquestracao.py` | Uma entrada malformada (período invertido, formato, sem fim, branch sem período ou suspeita, chave desconhecida como `brach`, tipo errado, não-objeto) disparar o job, o Dataform ou o watermark; e um typo como `{"data_inicio": ...}` cair no modo agendado |
 | `test_dataform_compila_a_main_com_as_4_vars_e_roda_sob_a_sa_dataform` | `tests/test_orquestracao.py` | O Dataform rodar com a janela padrão, com a conta errada, em outro projeto (`defaultDatabase`) ou ignorando a `branch` da entrada |
 | `test_polling_do_dataform_falha_em_failed_e_cancelled` | `tests/test_orquestracao.py` | O Workflow terminar com sucesso mesmo com o grafo do Dataform falho ou cancelado |
 | `test_todo_next_aponta_para_um_passo_alcancavel` | `tests/test_orquestracao.py` | Um `next` para um passo inexistente ou aninhado em outro bloco, que o `gcloud workflows deploy` rejeita |

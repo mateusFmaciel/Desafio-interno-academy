@@ -118,11 +118,12 @@ gs://nyc-taxi-lab-dev-raw/
 
 - **Workflow** (`scheduling/pipeline.yaml`, deploy por `scheduling/workflow.sh`), dono único do período. Sem nomes fixos: o projeto e a região são os do próprio Workflow, e `JOB_INGESTAO`, `DATAFORM_REPO`, `DATAFORM_SA`, `GCS_BUCKET` e `WATERMARK_INICIAL` vêm das variáveis de ambiente do deploy.
   1. **Resolução do período:**
+     - **Entrada estrita:** precisa ser um objeto. O agendado aceita só o mapa **vazio**, então um typo como `{"data_inicio": ...}` não cai nele nem mexe no watermark. O manual aceita só `inicio` e `fim` (texto `AAAA-MM`) e `branch` (texto) opcional. Chave desconhecida, como `brach`, é erro.
      - **Modo agendado (payload `{}`, Cloud Scheduler), com watermark:**
        - Lê `ultimo_mes` do `watermark.json` no workspace `estado-scheduler` do repositório Dataform.
          - Se o workspace não existe, ele é criado. Um 409 de uma execução concorrente conta como sucesso.
          - A existência do arquivo vem do `queryDirectoryContents`, que responde 200, e não do código de erro do `readFile`. Sem o arquivo, usa o `WATERMARK_INICIAL`.
-         - O valor lido e a origem (`arquivo` ou `inicial`) vão para o log.
+         - O valor lido e a origem (`arquivo` ou `inicial`) vão para o log. Um watermark que não é texto `AAAA-MM`, ou que está abaixo de `2010-12`, falha o Workflow, porque o agendado iria buscar o legado.
          - **O estado é volátil:** um "discard changes" no workspace, ou apagar o workspace, volta o ponteiro ao `WATERMARK_INICIAL`.
        - Confere na TLC, com `HEAD`, os meses de `ultimo_mes + 1` até o mês anterior ao atual (UTC), **no máximo 6** por execução.
        - Um 403/429/5xx ou um erro de rede repetem com backoff curto. Depois das tentativas, 403/404 quer dizer "ainda não publicado" e encerra a varredura (a TLC publica em ordem), e um 5xx falha o Workflow.
@@ -131,12 +132,13 @@ gs://nyc-taxi-lab-dev-raw/
      - **Modo backfill manual (`{"inicio": "AAAA-MM", "fim": "AAAA-MM", "branch": "main"}`):**
        - Não lê nem grava o watermark, então backfills esparsos (ex.: `2015-01..03`) não interferem no agendamento.
        - Bloqueia início antes de `2011-01`: o legado 2009–2010 ainda não está habilitado na `bronze`.
+       - **No máximo 12 meses por execução**, para proteger a cota do BigQuery de um intervalo acidental. Um backfill maior é dividido em várias execuções.
        - `branch` é opcional (padrão `main`) e vira o `gitCommitish` da compilação. Uma branch diferente da `main` gera um log `WARNING`, porque executa código não mergeado sob a `sa-dataform`. A mitigação principal é a proteção de branch no repositório.
      - Nos dois modos, o job recebe `INGESTAO_INICIO`/`INGESTAO_FIM` via `containerOverrides` (`exigir_publicados=True`), e o Dataform recebe o mesmo intervalo com `ignorar_ausentes: "false"` (estrito).
   2. Executar o job `ingestao-yellow` aguardando o fim (`exit 0`).
      - Esperar o job com `jobs.run` + `connector_params.skip_polling` e polling em `jobs.executions.get`, porque o `run.viewer` da `sa-workflows` está só no Job. O polling padrão do conector pediria `run.operations.get` no projeto. Se o job falhar, o Workflow falha ali e o Dataform não roda.
   3. Criar um *compilation result* do Dataform a partir da `branch` (`gitCommitish`), com `defaultDatabase` = projeto do Workflow, passando `data_inicio`, `data_fim`, `gcs_bucket` e `ignorar_ausentes` em `codeCompilationConfig.vars`. Depois, invocar com `includedTags: [bronze, silver, gold]` sob a `sa-dataform`.
-  4. Fazer polling da *workflow invocation* (`GET` em loop) até `state == "SUCCEEDED"`, falhando em `FAILED` ou `CANCELLED`.
+  4. Fazer polling da *workflow invocation* (`GET` em loop) até `state == "SUCCEEDED"`, falhando em `FAILED` ou `CANCELLED`. O `state` é lido com `map.get`, porque o proto3 omite o enum de valor 0. Na falha, a mensagem lista o `failureReason` de cada ação `FAILED`.
   5. **Two-phase commit (só no agendado):** grava `{"ultimo_mes": novo_fim}` no `watermark.json` **somente depois** do Dataform em `SUCCEEDED`. Uma falha no job ou no Dataform deixa o watermark onde estava, e a próxima execução tenta o mesmo lote de novo.
 
   Cada chamada externa tem `try/retry`. A `sa-workflows` usa `roles/run.jobsExecutorWithOverrides` + `roles/run.viewer` no Job, `roles/dataform.editor` no repositório (cobre também o workspace `estado-scheduler`) e `roles/iam.serviceAccountUser` sobre a `sa-ingestao` e a `sa-dataform`. O `HEAD` na TLC é público, então não precisa de IAM. A lógica é testada offline num emulador mínimo do Workflows (`tests/emulador_workflows.py`).
