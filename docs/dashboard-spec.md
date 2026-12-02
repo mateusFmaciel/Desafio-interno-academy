@@ -105,10 +105,10 @@ Todas as tabelas de corridas são particionadas por **`dt`** (o mês do arquivo)
 | Chave e partição | `dt` DATE, `vendor_id` INT64, `embarque` TIMESTAMP, `desembarque` TIMESTAMP, `pu_location_id` INT64, `do_location_id` INT64 |
 | Corrida | `passenger_count` INT64 (`SAFE_CAST`; nulo em Flex Fare), `trip_distance` FLOAT64, `ratecode_id` INT64 (99 e nulo mantidos), `store_and_fwd_flag` STRING, `payment_type` INT64, `request_source` STRING |
 | Valores | `fare_amount`, `extra`, `mta_tax`, `tip_amount`, `tolls_amount`, `improvement_surcharge`, `total_amount`, `congestion_surcharge`, `airport_fee`, `cbd_congestion_fee` (FLOAT64; nulo onde a era não tem a cobrança) |
-| Derivadas | `data_embarque` DATE, `hora_embarque` INT64, `dia_semana` INT64, `duracao_min` FLOAT64, `velocidade_mph` FLOAT64, `eh_flex_fare` BOOL (`payment_type = 0`), `classe_trajeto` STRING (`Aeroporto` se PU ou DO estiver em Airports/EWR, senão `Urbano`), `cobrou_cbd` BOOL, `gorjeta_pct` FLOAT64 (só cartão e `fare > 0`) |
+| Derivadas | `data_embarque` DATE, `duracao_segundos` INT64 *(enxugado pós-auditoria: `hora_embarque`/`dia_semana` movidas para `gold.perfil_horario`; `eh_flex_fare`/`cobrou_cbd` removidas por redundância; `eh_aeroporto` mantida só em `silver.dim_zonas`)* |
 
 ### `silver.yellow_viagens_quarentena`: corridas rejeitadas
-- **Colunas:** as mesmas de `yellow_viagens`, mais `motivos_quarentena` ARRAY<STRING> (os nomes da seção 2) e `qtd_motivos` INT64.
+- **Colunas:** as mesmas de `yellow_viagens`, mais `motivos_quarentena` ARRAY<STRING> (os nomes da seção 2). *(Sem `qtd_motivos`, usar `ARRAY_LENGTH(motivos_quarentena)`.)*
 - **Partição:** `dt`. **Clusterização:** `vendor_id`.
 - Nada é descartado em silêncio: a quarentena é auditável e alimenta o relatório de governança.
 
@@ -116,14 +116,14 @@ Todas as tabelas de corridas são particionadas por **`dt`** (o mês do arquivo)
 - **Grão:** um `LocationID`. São 265 linhas vindas de `bronze.taxi_zone_lookup`, com fallback "Desconhecida" para qualquer ID sem correspondência.
 - **Colunas:**
   - `location_id`, `borough`, `zona`, `service_zone`;
-  - `eh_aeroporto` (`service_zone IN ('Airports', 'EWR')`);
+  - `eh_aeroporto` (`service_zone IN ('Airports', 'EWR')` — fonte única da verdade);
   - `eh_desconhecida` (264 e 265).
 
 ### `silver.auditoria_deduplicacao`: o que a Q5 removeu
 - **Grão:** `dt` × `vendor_id`.
 - **Colunas:**
   - `linhas_bronze`, `linhas_unicas`, `duplicatas_removidas`;
-  - `estornos_removidos` (grupos com totais espelhados);
+  - `min_pickup_datetime`, `max_pickup_datetime`;
   - `executado_em` TIMESTAMP.
 - Esta tabela responde à Q5 e à pergunta "quanto a deduplicação removeu".
 
@@ -135,7 +135,7 @@ Todas as tabelas de corridas são particionadas por **`dt`** (o mês do arquivo)
 | `gold.qualidade_mensal` | `dt` × `vendor_id` | `auditoria_deduplicacao` + `yellow_viagens` + `yellow_viagens_quarentena` | linhas da bronze, duplicatas, aprovadas, em quarentena, % quarentena, uma coluna por regra (12) | Q1, Q4, Q5, governança |
 | `gold.pagamentos_mensal` | `dt` × `payment_type` (com rótulo) | `yellow_viagens` | corridas, receita, ticket médio, gorjeta agregada % | Q3 |
 | `gold.perfil_horario` | `dt` × `dia_semana` × `hora_embarque` | `yellow_viagens` | corridas, ticket médio, duração e velocidade médias | Q7 (hora de pico), padrões temporais |
-| `gold.zonas_mensal` | `dt` × `location_id` × papel (embarque/desembarque) | `yellow_viagens` + `yellow_viagens_quarentena` + `dim_zonas` | corridas (todas e aprovadas), receita, ticket médio, gorjeta %, `classe_trajeto` | Q6 (todas as corridas), Q8, Q9 |
+| `gold.zonas_mensal` | `dt` × `location_id` × papel (embarque/desembarque) | `yellow_viagens` + `dim_zonas` *(sem `UNION` com quarentena; apenas corridas aprovadas)* | corridas aprovadas, receita, ticket médio, gorjeta %, `eh_aeroporto` | Q6 *(sobre válidas)*, Q8, Q9 |
 
 - **Q1–Q6 pedem "todas as corridas".** Na `gold`, isso vira aprovadas + quarentena, depois da deduplicação: a deduplicação física foi decisão sua. Por isso a `gold` reconcilia com o DuckDB aplicado à **base deduplicada**. Em 2022-01, isso dá 2.452.562 corridas e 78.559 rejeitadas pela Q4, contra 2.463.931 e 89.926 no gabarito bruto. A segunda referência do gabarito (sobre a base deduplicada) entra no passo 8.
 - **Assertions:**
