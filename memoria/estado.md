@@ -1,7 +1,7 @@
 # Estado
 
-- **Atualizado em:** 2026-12-02. `main` com os PRs #5 (ingestão), gabarito, #6 (EDA) e o PR de `feat/dataform-bronze-silver` mergeados. Branch atual: **`feat/dataform-gold`**, com a `gold` validada na GCP e **ainda sem commit** (o usuário revisa antes).
-- **Fase atual:** etapa 4. O **passo 8 está concluído** (`docs/roadmap.md`), e os passos 0 a 9 estão feitos. Próximo: o passo 10 (backfill). **Prazo do usuário: quinta-feira, 13h.**
+- **Atualizado em:** 2026-12-02 (tarde). A `gold` foi commitada na `feat/dataform-gold` (5 commits, sem push nem PR). A orquestração está na branch **`feat/orchestration-workflows-scheduler`**, criada a partir dela, validada na GCP e **ainda sem commit** (o usuário revisa antes). Ordem de merge: primeiro a `gold`, depois a orquestração.
+- **Fase atual:** etapa 4. Os passos 0 a 9, 11 e 12 estão concluídos (`docs/roadmap.md`). Falta o **passo 10 (backfill)** e depois o 13 (dashboard). **Prazo do usuário: quinta-feira, 13h.**
 
 ## Feito até aqui (referências)
 - **Ingestão:** o Cloud Run Job `ingestao-yellow` é uma cópia fiel do parquet da TLC, com pré-checagem `HEAD`. Código em `ingestion/` e `Dockerfile`.
@@ -25,19 +25,27 @@
   - `sincronizar` publica `transformations/` na `main` interna do `nyc-taxi-dataform`.
   - `executar --inicio AAAA-MM-01 --fim AAAA-MM-01 --tags ...` roda o grafo sob a `sa-dataform`.
   - Nesta sessão, as variáveis `DATAFORM_*` e `GCP_PROJECT` não estavam no ambiente: os parâmetros foram passados por argumento. O autor do commit interno, em dev, é mateusFmaciel com o e-mail pessoal; no deploy será outro.
+- **Orquestração (passos 11 e 12), validada na GCP em 2026-12-02:**
+  - **Workflow `pipeline-yellow`** (`scheduling/pipeline.yaml`, revisão `000002`), sob a `sa-workflows`, sem IAM novo.
+    - `{}`: janela móvel de 5 meses e `ignorar_ausentes: "true"`.
+    - `{"inicio","fim"}`: `containerOverrides` no job e modo estrito.
+    - Deploy: `GCLOUD=<gcloud.cmd curto> GCP_PROJECT=... bash scheduling/workflow.sh`.
+  - **Scheduler `pipeline-yellow-cron`** (`scheduling/scheduler.sh`): **ativo**, toda segunda às 6h em São Paulo, com OAuth da `sa-scheduler`, `Content-Type` JSON e corpo `{"argument": "{}"}`.
+  - **Flag `ignorar_ausentes`:** a procedure da `bronze` pula o mês sem arquivo no GCS. Ela só aceita a mensagem `not found: uris|matched no files|no such object`, só no fim da janela, e exige pelo menos 1 mês carregado. A `silver_invariante_contagem` e a `gold_reconciliacao` cobram só os meses carregados.
+  - **Testes:**
+    - Manual 2026-07: `SUCCEEDED` em 220 s, com 25 ações do Dataform.
+    - 2026-12: o job sai com 1 no `HEAD` e o Workflow aborta antes do Dataform.
+    - Scheduler: janela 07..11. O job gravou 08 e 09 e pulou 10 e 11. O Dataform deu `SUCCEEDED` em 347 s.
+  - **Dados hoje:** `bronze`, `silver` e `gold` têm 2022-01, 2023-02, 2025-01 e **2026-07..09**. A `bronze` tem 2022 inteiro.
 - **`scripts/conferir_gold.py`:** usa a API REST do BigQuery, com `--dry-run` e teto de 100 MiB por consulta. As consultas ficam em `sql/conferencia_gold_2022_01.sql`.
 
 ## Próximo passo (foco da sessão)
-1. **Revisão do usuário e commit** da `feat/dataform-gold` (skill `commitar`), seguidos do PR.
-2. **Backfill do MVP, ajustado para 2022–2026** (decisão do usuário: a janela de 2021 sai do nível 1). O último mês publicado é **2026-09**.
-   - Ingerir no GCS os meses que faltam.
-   - Executar o grafo (`--tags bronze silver gold`) em lotes, por ano.
-   - Fazer o dry-run de cada lote antes, por causa da cota de 50 GiB/dia. Referência: a `gold` custa cerca de 0,9 GiB por mês.
+1. **Revisão do usuário e commit** da `feat/orchestration-workflows-scheduler` (skill `commitar`). Depois, PR da `gold` e PR da orquestração, nessa ordem.
+2. **Passo 10, backfill de 2022-01 a 2026-09:**
+   - Rodar o Workflow manual (`{"inicio","fim"}`) por ano, que é estrito.
+   - Fazer o dry-run de cada lote antes. Referência: cerca de 2,4 GiB por mês (bronze + silver + gold). Isso dá uns 29 GiB por ano, ou seja, **no máximo 1 ano por dia** por causa da cota de 50 GiB/dia.
    - Atualizar o passo 10 de `docs/roadmap.md`, o `data_inicio` de `docs/arquitetura.md` e o `CLAUDE.md`, que ainda dizem 2021-01.
-
-**Pronto sugerido para o `/goal` do backfill:**
-- o invariante dá 0 e a `gold_reconciliacao` passa em todos os meses de 2022-01 a 2026-09;
-- `bronze` = rodapé de cada arquivo.
+3. **Passo 13:** o dashboard no Looker Studio sobre a `gold`.
 
 ## Decisões tomadas (detalhe na seção 6 de `docs/dashboard-spec.md`)
 - **Medallion estrito:** a `gold` lê só a `silver`.
@@ -62,7 +70,7 @@
 - **`jq`:** instalado pelo usuário, mas só entra no PATH num terminal novo. Confirmar com `jq --version` e testar o `guard-bq.sh`.
 
 ## Skills e agentes sugeridos
-- `commitar` para os commits da `gold`;
+- `commitar` para os commits da orquestração;
 - `revisar-entrega` antes de dar o backfill por pronto.
 
 ## Armadilhas (as permanentes estão em `memoria/aprendizados.md`)
