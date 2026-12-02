@@ -1,0 +1,59 @@
+config {
+  type: "assertion",
+  name: "gold_reconciliacao",
+  tags: ["gold"],
+  description: "Por mês da janela, as 5 tabelas da gold existem e contam as mesmas corridas: aprovadas (qualidade_mensal) = kpi_diario = pagamentos_mensal = perfil_horario = zonas_mensal (cada papel), e aprovadas + quarentena = as colunas _todas. Devolve os meses que não fecham. Lê só a gold, filtrada por dt."
+}
+
+js {
+  const { filtroJanela } = require("includes/silver");
+  const vars = dataform.projectConfig.vars;
+  const janela = filtroJanela("dt", vars.data_inicio, vars.data_fim);
+}
+
+-- Parte do calendário, não da gold: um mês da janela que sumiu de todas as tabelas também falha.
+WITH meses AS (
+  SELECT dt
+  FROM UNNEST(GENERATE_DATE_ARRAY(
+    DATE '${vars.data_inicio}', DATE '${vars.data_fim}', INTERVAL 1 MONTH)) AS dt
+),
+qualidade AS (
+  SELECT dt, SUM(qtd_aprovadas) AS aprovadas, SUM(linhas_unicas) AS unicas
+  FROM ${ref("qualidade_mensal")} WHERE ${janela} GROUP BY dt
+),
+kpi AS (
+  SELECT dt, SUM(qtd_corridas) AS aprovadas, SUM(qtd_corridas_todas) AS todas
+  FROM ${ref("kpi_diario")} WHERE ${janela} GROUP BY dt
+),
+pagamentos AS (
+  SELECT dt, SUM(qtd_corridas) AS aprovadas, SUM(qtd_corridas_todas) AS todas
+  FROM ${ref("pagamentos_mensal")} WHERE ${janela} GROUP BY dt
+),
+horario AS (
+  SELECT dt, SUM(qtd_corridas) AS aprovadas FROM ${ref("perfil_horario")} WHERE ${janela} GROUP BY dt
+),
+zonas AS (
+  SELECT
+    dt,
+    SUM(IF(papel = 'embarque', qtd_corridas, 0)) AS embarques,
+    SUM(IF(papel = 'desembarque', qtd_corridas, 0)) AS desembarques
+  FROM ${ref("zonas_mensal")} WHERE ${janela} GROUP BY dt
+)
+SELECT m.dt, q.aprovadas, q.unicas, k.aprovadas AS kpi, k.todas AS kpi_todas,
+  p.aprovadas AS pagamentos, p.todas AS pagamentos_todas, h.aprovadas AS horario,
+  z.embarques, z.desembarques
+FROM meses AS m
+LEFT JOIN qualidade AS q USING (dt)
+LEFT JOIN kpi AS k USING (dt)
+LEFT JOIN pagamentos AS p USING (dt)
+LEFT JOIN horario AS h USING (dt)
+LEFT JOIN zonas AS z USING (dt)
+-- Um mês com 0 aprovadas não aparece em perfil_horario nem em zonas_mensal: aí vale 0.
+WHERE q.dt IS NULL
+  OR k.todas IS DISTINCT FROM q.unicas
+  OR p.todas IS DISTINCT FROM q.unicas
+  OR COALESCE(k.aprovadas, 0) != q.aprovadas
+  OR COALESCE(p.aprovadas, 0) != q.aprovadas
+  OR COALESCE(h.aprovadas, 0) != q.aprovadas
+  OR COALESCE(z.embarques, 0) != q.aprovadas
+  OR COALESCE(z.desembarques, 0) != q.aprovadas

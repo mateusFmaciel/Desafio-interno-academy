@@ -1,0 +1,98 @@
+config {
+  type: "incremental",
+  // Sem full refresh: ele recriaria a tabela só com a janela e apagaria o histórico.
+  protected: true,
+  schema: "gold",
+  name: "qualidade_mensal",
+  tags: ["gold"],
+  dependOnDependencyAssertions: true,
+  bigquery: { partitionBy: "dt" },
+  description: "Funil de qualidade por mês e fornecedor (Q1, Q4, Q5 e Relatório 2): bronze → deduplicação → quarentena → aprovadas, e quantas corridas quebram cada regra. % de quarentena (0–100) = 100 * qtd_quarentena / linhas_unicas, calculado no Looker Studio.",
+  columns: {
+    vendor_id: "VendorID da TLC.",
+    rotulo_fornecedor: "Nome do fornecedor no dicionário da TLC; 4, 5 e outros códigos viram 'Outro' (D4).",
+    linhas_bronze: "Linhas do arquivo na bronze (silver.auditoria_deduplicacao).",
+    duplicatas_removidas: "Linhas removidas pela deduplicação da Q5.",
+    linhas_unicas: "Corridas depois da deduplicação = qtd_aprovadas + qtd_quarentena.",
+    qtd_invalidas_q4: "Corridas que quebram pelo menos uma das 6 regras da Q4 (corrida válida do enunciado).",
+    qtd_fare_invalido: "Regra 8 (D3-b): fare_amount <= 0 ou nulo. Só contador, não põe em quarentena.",
+    min_embarque: "Menor embarque entre as corridas deduplicadas (Q1).",
+    max_embarque: "Maior embarque entre as corridas deduplicadas (Q1)."
+  },
+  assertions: {
+    uniqueKey: ["dt", "vendor_id"],
+    nonNull: ["dt", "rotulo_fornecedor", "linhas_bronze", "linhas_unicas", "qtd_aprovadas", "qtd_quarentena"],
+    rowConditions: [
+      "linhas_bronze = linhas_unicas + duplicatas_removidas",
+      "linhas_unicas = qtd_aprovadas + qtd_quarentena",
+      "qtd_invalidas_q4 <= qtd_quarentena",
+      "qtd_fare_invalido <= linhas_unicas"
+    ]
+  }
+}
+
+js {
+  const { filtroJanela } = require("includes/silver");
+  const { REGRAS, REGRAS_Q4, rotuloFornecedor, corridasDaSilver } = require("includes/gold");
+  const vars = dataform.projectConfig.vars;
+  const janela = filtroJanela("dt", vars.data_inicio, vars.data_fim);
+  const listaQ4 = REGRAS_Q4.map((nome) => `'${nome}'`).join(", ");
+  // Uma coluna por regra que rejeita (11). motivos_quarentena guarda TODAS as regras
+  // quebradas, então cada coluna conta a regra sozinha, como as falhas da Q4.
+  const colunasRegras = REGRAS.map(
+    ([nome]) => `COUNTIF('${nome}' IN UNNEST(motivos)) AS qtd_falha_${nome}`
+  ).join(",\n    ");
+  const somasRegras = REGRAS.map(
+    ([nome]) => `COALESCE(s.qtd_falha_${nome}, 0) AS qtd_falha_${nome}`
+  ).join(",\n  ");
+}
+
+pre_operations {
+  ${when(incremental(), `DELETE FROM ${self()} WHERE ${janela}`)}
+}
+
+WITH corridas AS (
+  ${corridasDaSilver({
+    aprovadas: `(SELECT *, CAST([] AS ARRAY<STRING>) AS motivos FROM ${ref("silver", "yellow_viagens")})`,
+    quarentena: `(SELECT *, motivos_quarentena AS motivos FROM ${ref("yellow_viagens_quarentena")})`,
+    janela: janela,
+    colunas: ["dt", "vendor_id", "embarque", "fare_amount", "motivos"]
+  })}
+),
+por_silver AS (
+  SELECT
+    dt,
+    COALESCE(vendor_id, -1) AS chave_vendor,
+    ANY_VALUE(vendor_id) AS vendor_id,
+    COUNTIF(aprovada) AS qtd_aprovadas,
+    COUNTIF(NOT aprovada) AS qtd_quarentena,
+    COUNTIF(EXISTS(SELECT 1 FROM UNNEST(motivos) AS m WHERE m IN (${listaQ4}))) AS qtd_invalidas_q4,
+    ${colunasRegras},
+    COUNTIF(NOT COALESCE(fare_amount > 0, FALSE)) AS qtd_fare_invalido,
+    MIN(embarque) AS min_embarque,
+    MAX(embarque) AS max_embarque
+  FROM corridas
+  GROUP BY dt, chave_vendor
+),
+-- O GROUP BY põe os VendorID nulos num grupo só; a chave_vendor (-1) faz o mesmo no JOIN.
+auditoria AS (
+  SELECT dt, COALESCE(vendor_id, -1) AS chave_vendor, vendor_id, linhas_bronze, linhas_unicas, duplicatas_removidas
+  FROM ${ref("auditoria_deduplicacao")}
+  WHERE ${janela}
+)
+SELECT
+  dt,
+  COALESCE(a.vendor_id, s.vendor_id) AS vendor_id,
+  ${rotuloFornecedor("COALESCE(a.vendor_id, s.vendor_id)")} AS rotulo_fornecedor,
+  COALESCE(a.linhas_bronze, 0) AS linhas_bronze,
+  COALESCE(a.duplicatas_removidas, 0) AS duplicatas_removidas,
+  COALESCE(a.linhas_unicas, 0) AS linhas_unicas,
+  COALESCE(s.qtd_aprovadas, 0) AS qtd_aprovadas,
+  COALESCE(s.qtd_quarentena, 0) AS qtd_quarentena,
+  COALESCE(s.qtd_invalidas_q4, 0) AS qtd_invalidas_q4,
+  ${somasRegras},
+  COALESCE(s.qtd_fare_invalido, 0) AS qtd_fare_invalido,
+  s.min_embarque,
+  s.max_embarque
+FROM auditoria AS a
+FULL OUTER JOIN por_silver AS s USING (dt, chave_vendor)

@@ -1,0 +1,71 @@
+config {
+  type: "incremental",
+  // Sem full refresh: ele recriaria a tabela só com a janela e apagaria o histórico.
+  protected: true,
+  schema: "gold",
+  name: "zonas_mensal",
+  tags: ["gold"],
+  dependOnDependencyAssertions: true,
+  bigquery: { partitionBy: "dt" },
+  description: "Corridas aprovadas por mês, zona e papel da zona (embarque ou desembarque), com a classe do trajeto. Só aprovadas, sem a quarentena (decisão do usuário): Q6 sobre aprovadas, Q8 e Q9. Cada corrida aparece duas vezes (uma por papel): filtre papel antes de somar.",
+  columns: {
+    papel: "'embarque' (PULocationID) ou 'desembarque' (DOLocationID).",
+    location_id: "LocationID da TLC (1 a 263 nas aprovadas).",
+    classe_trajeto: "'Aeroporto' se o embarque ou o desembarque é aeroporto (dim_zonas.eh_aeroporto); senão 'Urbano'.",
+    eh_aeroporto: "A própria zona é aeroporto (JFK 132, LaGuardia 138, EWR 1)."
+  },
+  assertions: {
+    uniqueKey: ["dt", "papel", "location_id", "classe_trajeto"],
+    nonNull: ["dt", "papel", "location_id", "classe_trajeto", "borough", "zona", "eh_aeroporto"],
+    rowConditions: [
+      "papel IN ('embarque', 'desembarque')",
+      "classe_trajeto IN ('Aeroporto', 'Urbano')",
+      "location_id BETWEEN 1 AND 263",
+      "qtd_corridas > 0",
+      "NOT eh_aeroporto OR classe_trajeto = 'Aeroporto'"
+    ]
+  }
+}
+
+js {
+  const { filtroJanela } = require("includes/silver");
+  const { metricasCorridas, classeTrajeto } = require("includes/gold");
+  const vars = dataform.projectConfig.vars;
+}
+
+pre_operations {
+  ${when(incremental(), `DELETE FROM ${self()} WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}`)}
+}
+
+WITH viagens AS (
+  SELECT
+    v.dt, v.pu_location_id, v.do_location_id, v.passenger_count, v.trip_distance,
+    v.payment_type, v.fare_amount, v.tip_amount, v.total_amount, v.duracao_segundos,
+    ${classeTrajeto("zpu", "zdo")} AS classe_trajeto
+  FROM ${ref("silver", "yellow_viagens")} AS v
+  LEFT JOIN ${ref("dim_zonas")} AS zpu ON zpu.location_id = v.pu_location_id
+  LEFT JOIN ${ref("dim_zonas")} AS zdo ON zdo.location_id = v.do_location_id
+  WHERE ${filtroJanela("v.dt", vars.data_inicio, vars.data_fim)}
+),
+-- Uma linha por papel da zona na corrida, numa só leitura da silver.
+papeis AS (
+  SELECT v.*, p.papel, p.location_id
+  FROM viagens AS v,
+  UNNEST([
+    STRUCT('embarque' AS papel, v.pu_location_id AS location_id),
+    STRUCT('desembarque' AS papel, v.do_location_id AS location_id)
+  ]) AS p
+)
+SELECT
+  p.dt,
+  p.papel,
+  p.location_id,
+  z.borough,
+  z.zona,
+  z.service_zone,
+  z.eh_aeroporto,
+  p.classe_trajeto,
+  ${metricasCorridas()}
+FROM papeis AS p
+LEFT JOIN ${ref("dim_zonas")} AS z ON z.location_id = p.location_id
+GROUP BY p.dt, p.papel, p.location_id, z.borough, z.zona, z.service_zone, z.eh_aeroporto, p.classe_trajeto
