@@ -25,11 +25,22 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 | `test_site_fora_do_ar_na_conferencia_nunca_vira_mes_nao_publicado` | `tests/test_job.py` | Uma TLC fora do ar (5xx) no HEAD passar como "não publicado" e o job sair com 0 (cobre os dois modos) |
 | `test_falha_num_mes_nao_impede_os_outros_mas_sai_com_1` | `tests/test_job.py` | Um mês quebrado esconder os demais ou o job sair com 0 e soltar o Dataform |
 | `test_zonas_sao_gravadas_uma_vez` | `tests/test_job.py` | Rebaixar as zonas a cada execução ou gravá-las fora de `raw/misc/` |
+| `test_desafio_sql_tem_as_nove_questoes_em_ordem` | `tests/test_gabarito.py` | Um marcador `-- Qn` mal escrito sumir com uma questão do gabarito |
+| `test_q4_nulo_falha_a_regra_correspondente` | `tests/test_gabarito.py` | Um campo nulo passar como válido (comparação com nulo não é verdadeira) |
+| `test_q4_corrida_com_varias_falhas_conta_uma_vez_nas_invalidas` | `tests/test_gabarito.py` | Somar as falhas no total de inválidas, que é de corridas distintas |
+| `test_q4_duracao_aceita_1_minuto_e_3_horas_inclusive` | `tests/test_gabarito.py` | Errar as bordas da duração (60 e 10800 segundos são válidos; 59 e 10801 não) |
+| `test_q5_duplicata_fica_com_o_maior_total_amount` | `tests/test_gabarito.py` | A deduplicação manter a linha errada ou não deduplicar |
+| `test_q6_top_5_destinos_deixa_264_e_265_de_fora` | `tests/test_gabarito.py` | O destino desconhecido (264/265) entrar no ranking ou o corte do top 5 sair errado |
+| `test_q9_desempate_por_media_corridas_e_menor_location_id` | `tests/test_gabarito.py` | Errar o desempate triplo da Q9 (média → corridas → menor `LocationID`) ou aceitar zona com menos de 50 corridas |
+| `test_q7_pico_conta_so_validas_e_empate_fica_com_a_menor_hora` | `tests/test_gabarito.py` | O pico de dia contar corridas inválidas ou o empate da hora não cair na menor |
+| `test_q8_percentual_sobre_as_validas_sem_perder_zona_desconhecida` | `tests/test_gabarito.py` | A Q8 contar inválidas ou sumir com a corrida cuja zona não existe (o total precisa fechar 100%) |
+| `test_json_de_referencia_de_2022_01_esta_versionado` | `tests/test_gabarito.py` | O gabarito de 2022-01 sumir do Git, ganhar a coluna `dt` do caminho local ou ficar inconsistente (Q8 = Q1 − Q4 inválidas, percentuais somam 100, Q9 ≥ 50) |
 
 ## Regras
 - Todo teste tem uma docstring de uma linha no formato "Protege contra …".
 - Teste comportamento que importa para o pipeline. Não teste a biblioteca (httpx, google-cloud).
 - Preparação com mais de cerca de 15 linhas, ou mock em cadeia, indica um teste complexo demais. Nesse caso, simplifique o código testado.
 - Nada de GCP ou internet real. A integração de verdade é verificada pelo smoke test do `/deploy`.
+- Gabarito (`tests/test_gabarito.py`): DuckDB em memória com `trips`/`zones` sintéticas, rodando a questão real de `tests/gabarito/desafio.sql`. O parquet real (38 MB) nunca entra no Git nem nos testes: ele só alimenta o `gerar_esperado.py`.
 - Fakes: a TLC é um `httpx.MockTransport` (`TlcFake`, em `tests/conftest.py`) e o destino é o `DestinoLocal` em `tmp_path`. O `DestinoGcs` não tem teste unitário (seria mock em cadeia): ele é coberto pelo smoke test do `/deploy`.
 - O CI (etapa 3) roda exatamente o que roda localmente: `uv run ruff check .`, `uv run ruff format --check .` e `uv run pytest`.
