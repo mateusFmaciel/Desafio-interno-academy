@@ -112,6 +112,9 @@ main:
             body:
               gitCommitish: "main"
               codeCompilationConfig:
+                # Sempre o projeto do próprio Workflow, qualquer que seja o defaultProject
+                # do workflow_settings.yaml publicado na main do Dataform.
+                defaultDatabase: ${projeto}
                 vars:
                   data_inicio: ${data_inicio}
                   data_fim: ${data_fim}

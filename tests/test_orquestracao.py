@@ -96,12 +96,13 @@ def test_job_termina_antes_do_dataform_comecar():
 
 
 def test_dataform_compila_a_main_com_as_4_vars_e_roda_sob_a_sa_dataform():
-    """Protege contra o Dataform rodar com a janela padrão ou com a conta errada."""
+    """Protege contra o Dataform rodar com a janela padrão, a conta errada ou outro projeto."""
     todos = passos(carregar())
     compilacao = todos["compilar_dataform"]["try"]["args"]["body"]
     invocacao = todos["invocar_dataform"]["try"]["args"]["body"]
 
     assert compilacao["gitCommitish"] == "main"
+    assert compilacao["codeCompilationConfig"]["defaultDatabase"] == "${projeto}"
     assert set(compilacao["codeCompilationConfig"]["vars"]) == {
         "data_inicio",
         "data_fim",
