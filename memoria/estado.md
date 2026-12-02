@@ -1,7 +1,7 @@
 # Estado
 
-- **Atualizado em:** 2026-12-01, branch `feat/ingestao-local` (**PR ainda não aberto**).
-- **Fase atual:** etapa 4. **Passos 3, 4 (2022 no GCS), 5 (Cloud Run Job implantado), 6 (`LOAD DATA` 2022 no BigQuery) e casca do Dataform (repositório + `sa-dataform` + `smoke_2022_01` na `main` interna) concluídos** pelo usuário. Próximo: fechar PR da ingestão → **passo 7 (gabarito DuckDB local de 2022-01)** → **passo 8 e 9 (Dataform `silver`/`gold` + Stored Procedure mensal na `bronze`)** (`docs/roadmap.md`).
+- **Atualizado em:** 2026-12-01, branch `feat/gabarito-duckdb` (pronta para commit e PR).
+- **Fase atual:** etapa 4. **Passos 0 a 7 concluídos** (PR #5 da ingestão mergeado; gabarito DuckDB de `2022-01` pronto com 30 testes verdes). **Prazo alvo do usuário: quinta-feira às 13h.** Próximo: commitar/mergear `feat/gabarito-duckdb` → **unificar Passos 8 + 9 numa única entrega definitiva do Dataform** (`bronze` já com Stored Procedure dinâmica multi-era + `silver` deduplicada + `gold` + assertions).
 
 ## Mudança de plano (decisão do usuário, 2026-12-01)
 - **O Cloud Run Job só ingere.** O parquet vai para o bucket byte a byte como a TLC publica (o layout `raw/yellow/dt=AAAA-MM-01/` não mudou). `ingestion/contrato.py` e o `pyarrow` saíram (o pyarrow pode voltar no futuro, se o usuário pedir).
@@ -19,6 +19,18 @@
 - `sql/bronze_yellow_2022.sql` (`LOAD DATA OVERWRITE bronze.yellow_viagens PARTITION BY dt ... WITH PARTITION COLUMNS (dt DATE)`, com o bucket como placeholder `{{GCS_BUCKET}}`). A **sintaxe não foi conferida na doc** (WebFetch bloqueado nesta sessão): o `--dry_run` do passo 6 valida. Fallback: `bq load --source_format=PARQUET --hive_partitioning_mode=CUSTOM`.
 - Docs alinhados: `arquitetura.md` (seções 1, 4, 5, 6 e custo), `CLAUDE.md`, as rules `ingestion.md` e `bigquery-dataform.md`, `iam.md` (só o texto), `dataset.md` e `roadmap.md`.
 - Revisão (agente genérico com as instruções do `code-reviewer`; o subagente do projeto não estava registrado na extensão do VS Code): sem crítico. Corrigidos: falha de HEAD na janela móvel não trava mais os outros meses, log separando `nao_publicados` e `nao_conferidos`, teste do ramo 5xx e as zonas na janela móvel.
+
+## Passo 7: gabarito DuckDB (2026-12-01, branch `feat/gabarito-duckdb`, sem commit)
+- `tests/gabarito/desafio.sql` (Q1–Q9, decisões de desempate comentadas), `gabarito.py` (separa por `-- Qn` e executa), `gerar_esperado.py` (CLI) e `esperado_2022_01.json` (gerado com `SET threads = 1`: duas gerações idênticas). 8 testes sintéticos em `tests/test_gabarito.py`.
+- Dados reais em `dados/` (ignorado), baixados com a própria ingestão (`--destino local`). Para regenerar: `uv run python -m tests.gabarito.gerar_esperado --parquet dados/raw/yellow/dt=2022-01-01/yellow_tripdata_2022-01.parquet --zonas dados/raw/misc/taxi_zone_lookup.csv`.
+- Armadilha: o DuckDB lê `dt=2022-01-01/` do caminho como partição hive e cria uma 20ª coluna `dt`. O gerador usa `hive_partitioning = false`. **No BigQuery, a `bronze` tem `dt` de propósito**: a Q1 do passo 8 deve listar as colunas sem a `dt`.
+- Q6 agrupa por `LocationID`, porque os IDs 103–105 têm o mesmo nome de zona.
+- **Decisões fechadas pelo usuário para o Passo 8+9 (Dataform):**
+  - **Deduplicação física na `silver` (NÃO usar flag):** a `silver` descarta as duplicatas mantendo **apenas 1 linha** por chave da Q5 (`QUALIFY ROW_NUMBER() ... = 1` pelo maior `total_amount` → `2.452.562` linhas em `2022-01`). Na validação contra o DuckDB: `bronze` bate com Q1 (`2.463.931`), `silver` bate exato com Q5 (`2.452.562` e `47.411.294,73`), e as agregações da `gold` são reconciliadas contra o DuckDB rodando sobre a base já deduplicada da Q5.
+  - **Partição pelo mês de referência do arquivo (`dt`):** confirmado pelos outliers reais de `2022-01` (`2008-12-31` e `2022-05-18` na Q1). `bronze` e `silver` particionam por `dt` (mês da extração/arquivo) e a `silver` clusteriza por `data_embarque, pulocationid`.
+  - **Zero retrabalho (Passos 8 e 9 unificados):** implementar direto a *Stored Procedure* dinâmica na `bronze` (`LOAD DATA OVERWRITE` mensal em staging + `INFORMATION_SCHEMA.COLUMNS` + `SAFE_CAST`) junto com `silver`, `gold` e `assertions`, validando `2022-01` e já testando `2023-02` e `2025-01` no mesmo ciclo.
+  - **Comparação com o BigQuery:** igualdade exata em contagens e textos, e tolerância relativa (`pytest.approx(rel=1e-9)`) em somas e médias de FLOAT64. O percentual da Q8 fica na escala 0–100.
+  - Verificado: 2022-01 não tem fração de segundo nos timestamps, então `epoch` (DuckDB) e `TIMESTAMP_DIFF` (BigQuery) dão a mesma duração.
 
 ## Próximo passo (baseline 2022; cada comando GCP pede autorização)
 1. Commitar esta mudança (skill `commitar`) e abrir o PR de `feat/ingestao-local`. O CI precisa de `pass` explícito.
