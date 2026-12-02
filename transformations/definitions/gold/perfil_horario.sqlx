@@ -2,7 +2,7 @@ config {
   type: "incremental",
   // Sem full refresh: ele recriaria a tabela só com a janela e apagaria o histórico.
   protected: true,
-  schema: "gold",
+  schema: "mateus_gold",
   name: "perfil_horario",
   tags: ["gold"],
   dependOnDependencyAssertions: true,
@@ -44,6 +44,6 @@ SELECT
   ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'][
     OFFSET(EXTRACT(DAYOFWEEK FROM data_embarque) - 1)] AS nome_dia_semana,
   ${metricasCorridas()}
-FROM ${ref("silver", "yellow_viagens")}
+FROM ${ref("mateus_silver", "yellow_viagens")}
 WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}
 GROUP BY dt, data_embarque, hora_embarque

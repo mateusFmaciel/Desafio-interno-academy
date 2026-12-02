@@ -1,18 +1,18 @@
 # Projeto Dataform do pipeline Yellow Taxi (bronze -> silver -> gold).
 # Nomes de projeto e bucket ficam só aqui: os .sqlx usam ref() e dataform.projectConfig.vars.
-defaultProject: nyc-taxi-lab-dev
+defaultProject: lab-da-academy
 defaultLocation: us-central1
-defaultDataset: silver
-defaultAssertionDataset: dataform_assertions
+defaultDataset: mateus_silver
+defaultAssertionDataset: mateus_assertions
 dataformCoreVersion: 3.1.10
 
 # Janela processada, sempre no 1º dia do mês (o mesmo valor da partição dt).
 # O Cloud Workflows sobrescreve em runtime (codeCompilationConfig.vars): janela móvel
 # no agendamento, ou o intervalo do backfill.
 vars:
-  data_inicio: "2022-01-01"
-  data_fim: "2022-01-01"
-  gcs_bucket: nyc-taxi-lab-dev-raw
+  data_inicio: "2026-08-01"
+  data_fim: "2026-09-01"
+  gcs_bucket: lab-da-academy-mateus-raw
   # "true" só na janela móvel agendada: a bronze pula o mês ainda não publicado (sem
   # arquivo no GCS) e as assertions cobram só os meses carregados. Backfill: sempre "false".
   ignorar_ausentes: "false"

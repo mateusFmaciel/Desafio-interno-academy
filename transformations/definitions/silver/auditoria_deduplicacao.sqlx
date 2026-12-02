@@ -2,7 +2,7 @@ config {
   type: "incremental",
   // Sem full refresh: ele recriaria a tabela só com a janela e apagaria o histórico.
   protected: true,
-  schema: "silver",
+  schema: "mateus_silver",
   name: "auditoria_deduplicacao",
   tags: ["silver"],
   bigquery: { partitionBy: "dt" },
@@ -26,7 +26,7 @@ WITH grupos AS (
     COUNT(*) AS linhas,
     MIN(SAFE_CAST(tpep_pickup_datetime AS TIMESTAMP)) AS min_pickup,
     MAX(SAFE_CAST(tpep_pickup_datetime AS TIMESTAMP)) AS max_pickup
-  FROM ${ref("bronze", "yellow_viagens")}
+  FROM ${ref("mateus_bronze", "yellow_viagens")}
   WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}
   GROUP BY dt, VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID
 )

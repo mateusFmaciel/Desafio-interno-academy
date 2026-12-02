@@ -2,7 +2,7 @@ config {
   type: "incremental",
   // Sem full refresh: ele recriaria a tabela só com a janela e apagaria o histórico.
   protected: true,
-  schema: "silver",
+  schema: "mateus_silver",
   name: "yellow_viagens",
   tags: ["silver"],
   bigquery: {
@@ -23,6 +23,6 @@ pre_operations {
 
 SELECT ${COLUNAS_SILVER.join(", ")}
 FROM (
-  ${corridasClassificadas(ref("bronze", "yellow_viagens"), vars.data_inicio, vars.data_fim)}
+  ${corridasClassificadas(ref("mateus_bronze", "yellow_viagens"), vars.data_inicio, vars.data_fim)}
 )
 WHERE ARRAY_LENGTH(motivos_quarentena) = 0

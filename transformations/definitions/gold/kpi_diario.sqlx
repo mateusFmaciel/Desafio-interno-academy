@@ -2,7 +2,7 @@ config {
   type: "incremental",
   // Sem full refresh: ele recriaria a tabela só com a janela e apagaria o histórico.
   protected: true,
-  schema: "gold",
+  schema: "mateus_gold",
   name: "kpi_diario",
   tags: ["gold"],
   // Só roda depois que as assertions da silver (invariante, chave da Q5...) passam.
@@ -45,7 +45,7 @@ pre_operations {
 
 WITH corridas AS (
   ${corridasDaSilver({
-    aprovadas: ref("silver", "yellow_viagens"),
+    aprovadas: ref("mateus_silver", "yellow_viagens"),
     quarentena: ref("yellow_viagens_quarentena"),
     janela: filtroJanela("dt", vars.data_inicio, vars.data_fim),
     colunas: [

@@ -2,7 +2,7 @@ config {
   type: "incremental",
   // Sem full refresh: ele recriaria a tabela só com a janela e apagaria o histórico.
   protected: true,
-  schema: "gold",
+  schema: "mateus_gold",
   name: "zonas_mensal",
   tags: ["gold"],
   dependOnDependencyAssertions: true,
@@ -42,7 +42,7 @@ WITH viagens AS (
     v.dt, v.pu_location_id, v.do_location_id, v.passenger_count, v.trip_distance,
     v.payment_type, v.fare_amount, v.tip_amount, v.total_amount, v.duracao_segundos,
     ${classeTrajeto("zpu", "zdo")} AS classe_trajeto
-  FROM ${ref("silver", "yellow_viagens")} AS v
+  FROM ${ref("mateus_silver", "yellow_viagens")} AS v
   LEFT JOIN ${ref("dim_zonas")} AS zpu ON zpu.location_id = v.pu_location_id
   LEFT JOIN ${ref("dim_zonas")} AS zdo ON zdo.location_id = v.do_location_id
   WHERE ${filtroJanela("v.dt", vars.data_inicio, vars.data_fim)}

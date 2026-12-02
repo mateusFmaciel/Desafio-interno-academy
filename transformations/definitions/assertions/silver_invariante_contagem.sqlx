@@ -19,13 +19,13 @@ WITH auditoria AS (
   GROUP BY dt
 ),
 aprovadas AS (
-  SELECT dt, COUNT(*) AS linhas FROM ${ref("silver", "yellow_viagens")} WHERE ${janela} GROUP BY dt
+  SELECT dt, COUNT(*) AS linhas FROM ${ref("mateus_silver", "yellow_viagens")} WHERE ${janela} GROUP BY dt
 ),
 quarentena AS (
   SELECT dt, COUNT(*) AS linhas FROM ${ref("yellow_viagens_quarentena")} WHERE ${janela} GROUP BY dt
 ),
 bronze AS (
-  SELECT dt, COUNT(*) AS linhas FROM ${ref("bronze", "yellow_viagens")} WHERE ${janela} GROUP BY dt
+  SELECT dt, COUNT(*) AS linhas FROM ${ref("mateus_bronze", "yellow_viagens")} WHERE ${janela} GROUP BY dt
 ),
 -- Estrito (backfill): parte do calendário, então um mês da janela que não chegou à bronze
 -- também falha. Com ignorar_ausentes (janela móvel), o mês ainda não publicado foi pulado

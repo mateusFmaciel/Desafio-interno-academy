@@ -1,10 +1,10 @@
 config {
   type: "operations",
-  schema: "bronze",
+  schema: "mateus_bronze",
   name: "yellow_viagens",
   hasOutput: true,
   tags: ["bronze"],
-  description: "Corridas brutas no contrato de 21 colunas, particionadas por dt (mês do arquivo). Carregadas mês a mês pela procedure bronze.carregar_yellow_viagens."
+  description: "Corridas brutas no contrato de 21 colunas, particionadas por dt (mês do arquivo). Carregadas mês a mês pela procedure carregar_yellow_viagens, no mesmo dataset."
 }
 
 js {
@@ -13,7 +13,8 @@ js {
   const { filtroJanela, ignorarAusentes } = require("includes/silver");
   const vars = dataform.projectConfig.vars;
   const projeto = dataform.projectConfig.defaultDatabase;
-  const dataset = `${projeto}.bronze`;
+  // O dataset vem do próprio config (schema), sem repetir o nome aqui.
+  const dataset = `${projeto}.${schema()}`;
   filtroJanela("dt", vars.data_inicio, vars.data_fim); // valida a janela na compilação
 }
 
