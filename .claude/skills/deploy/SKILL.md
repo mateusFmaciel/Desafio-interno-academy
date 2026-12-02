@@ -32,7 +32,7 @@ Se houver `cloudbuild.yaml`, use o `gcloud builds submit` no lugar do comando ac
 
 ## 4. Smoke test
 ```bash
-gcloud run jobs execute "$JOB_NAME" --region "$GCP_REGION" --args="--inicio,<mes>,--fim,<mes>" --wait
+gcloud run jobs execute "$JOB_NAME" --region "$GCP_REGION" "--args=--inicio=<mes>,--fim=<mes>" --wait
 gcloud logging read "resource.type=cloud_run_job AND resource.labels.job_name=$JOB_NAME" --limit 30 --freshness 15m
 gcloud storage ls -l "gs://$GCS_BUCKET/raw/yellow/dt=<AAAA>-<MM>-01/"
 ```
@@ -43,6 +43,7 @@ No **primeiro** deploy, lembre o usuário (perfil `admin-pessoal`) de aplicar o 
 
 ## Lições aprendidas
 (atualize depois de cada deploy)
+- 2026-12-02 · `--args` do `gcloud run jobs execute` recusa item repetido (`"2023-02" cannot be specified multiple times`) quando início = fim: use `--inicio=<mes>,--fim=<mes>`, entre aspas (o `gcloud.cmd` passa pelo `cmd.exe`, que quebra na vírgula).
 - 2026-12-01 · primeiro deploy (feito pelo usuário):
   - `gcloud run jobs deploy --source . --build-service-account` não é reconhecida pelo `gcloud` do ambiente (nem na GA, nem no beta).
   - `gcloud builds submit --tag` falha com 403 no bucket padrão de logs (`*.cloudbuild-logs.googleusercontent.com`), porque a `sa-cloudbuild` só tem `roles/logging.logWriter`.

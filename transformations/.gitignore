@@ -1,0 +1,4 @@
+# Pacotes que o Dataform CLI instala ao compilar.
+node_modules/
+# Credencial do `dataform run` local: nunca vai para o Git (o projeto roda pelo Dataform na GCP).
+.df-credentials.json

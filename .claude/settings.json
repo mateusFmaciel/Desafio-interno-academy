@@ -50,6 +50,10 @@
       {
         "matcher": "Edit|Write",
         "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/format.sh" }]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [{ "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/dataform-compile.sh", "timeout": 300 }]
       }
     ],
     "Stop": [

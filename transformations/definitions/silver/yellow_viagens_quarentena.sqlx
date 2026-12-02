@@ -1,0 +1,31 @@
+config {
+  type: "incremental",
+  // Sem full refresh: ele recriaria a tabela só com a janela e apagaria o histórico.
+  protected: true,
+  schema: "silver",
+  name: "yellow_viagens_quarentena",
+  tags: ["silver"],
+  bigquery: {
+    partitionBy: "dt",
+    clusterBy: ["vendor_id"]
+  },
+  description: "Corridas deduplicadas que quebraram pelo menos uma das 11 regras. motivos_quarentena lista todas as regras quebradas.",
+  columns: {
+    motivos_quarentena: "Regras quebradas pela corrida (nomes da seção 2 de docs/dashboard-spec.md). Nunca vazio."
+  }
+}
+
+js {
+  const { corridasClassificadas, filtroJanela, COLUNAS_SILVER } = require("includes/silver");
+  const vars = dataform.projectConfig.vars;
+}
+
+pre_operations {
+  ${when(incremental(), `DELETE FROM ${self()} WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}`)}
+}
+
+SELECT ${COLUNAS_SILVER.join(", ")}, motivos_quarentena
+FROM (
+  ${corridasClassificadas(ref("bronze", "yellow_viagens"), vars.data_inicio, vars.data_fim)}
+)
+WHERE ARRAY_LENGTH(motivos_quarentena) > 0

@@ -35,6 +35,15 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 | `test_q7_pico_conta_so_validas_e_empate_fica_com_a_menor_hora` | `tests/test_gabarito.py` | O pico de dia contar corridas inválidas ou o empate da hora não cair na menor |
 | `test_q8_percentual_sobre_as_validas_sem_perder_zona_desconhecida` | `tests/test_gabarito.py` | A Q8 contar inválidas ou sumir com a corrida cuja zona não existe (o total precisa fechar 100%) |
 | `test_json_de_referencia_de_2022_01_esta_versionado` | `tests/test_gabarito.py` | O gabarito de 2022-01 sumir do Git, ganhar a coluna `dt` do caminho local ou ficar inconsistente (Q8 = Q1 − Q4 inválidas, percentuais somam 100, Q9 ≥ 50) |
+| `test_arquivos_locais_levam_so_o_projeto_dataform` | `tests/test_dataform_api.py` | Enviar ao repositório do Dataform o wrapper Docker, `node_modules` ou outro arquivo fora do projeto |
+| `test_workspace_ausente_e_criado` | `tests/test_dataform_api.py` | A sincronização falhar na 1ª vez, quando o workspace ainda não existe |
+| `test_sincronizar_escreve_comita_e_faz_push` | `tests/test_dataform_api.py` | Os arquivos ficarem só no workspace, sem chegar à `main` do repositório do Dataform |
+| `test_primeiro_envio_com_repositorio_vazio_cria_a_main` | `tests/test_dataform_api.py` | A 1ª sincronização falhar porque a `main` só nasce no primeiro push (repositório sem commits) |
+| `test_outro_erro_no_pull_interrompe_a_sincronizacao` | `tests/test_dataform_api.py` | Sobrescrever a `main` sem antes trazer o que já está nela (pull que falhou de verdade) |
+| `test_sincronizar_sem_mudanca_nao_cria_commit_vazio` | `tests/test_dataform_api.py` | Um commit vazio (que a API recusa) quando nada mudou desde o último envio |
+| `test_erro_de_compilacao_impede_a_execucao` | `tests/test_dataform_api.py` | Invocar o grafo (e gastar BigQuery) com um projeto que não compila |
+| `test_execucao_roda_sob_a_service_account_e_espera_terminar` | `tests/test_dataform_api.py` | Rodar o grafo com a identidade errada (não a `sa-dataform`) ou devolver antes do fim |
+| `test_execucao_com_falha_aponta_as_acoes_que_falharam` | `tests/test_dataform_api.py` | Uma falha no Dataform passar como sucesso ou sem dizer qual ação quebrou |
 
 ## Regras
 - Todo teste tem uma docstring de uma linha no formato "Protege contra …".

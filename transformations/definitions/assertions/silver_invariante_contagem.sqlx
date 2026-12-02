@@ -1,0 +1,50 @@
+config {
+  type: "assertion",
+  name: "silver_invariante_contagem",
+  tags: ["silver"],
+  description: "Por mês da janela: a bronze tem o mês e linhas da bronze = aprovadas + quarentena + duplicatas removidas. Devolve os meses que não fecham."
+}
+
+js {
+  const { filtroJanela } = require("includes/silver");
+  const vars = dataform.projectConfig.vars;
+  const janela = filtroJanela("dt", vars.data_inicio, vars.data_fim);
+}
+
+WITH auditoria AS (
+  SELECT dt, SUM(linhas_bronze) AS linhas_bronze, SUM(duplicatas_removidas) AS duplicatas
+  FROM ${ref("auditoria_deduplicacao")}
+  WHERE ${janela}
+  GROUP BY dt
+),
+aprovadas AS (
+  SELECT dt, COUNT(*) AS linhas FROM ${ref("silver", "yellow_viagens")} WHERE ${janela} GROUP BY dt
+),
+quarentena AS (
+  SELECT dt, COUNT(*) AS linhas FROM ${ref("yellow_viagens_quarentena")} WHERE ${janela} GROUP BY dt
+),
+bronze AS (
+  SELECT dt, COUNT(*) AS linhas FROM ${ref("bronze", "yellow_viagens")} WHERE ${janela} GROUP BY dt
+),
+-- Parte do calendário, não da bronze: um mês da janela que não chegou à bronze também falha.
+meses AS (
+  SELECT dt
+  FROM UNNEST(GENERATE_DATE_ARRAY(
+    DATE '${vars.data_inicio}', DATE '${vars.data_fim}', INTERVAL 1 MONTH)) AS dt
+)
+SELECT
+  m.dt,
+  b.linhas AS linhas_bronze,
+  a.linhas_bronze AS linhas_bronze_auditoria,
+  COALESCE(ap.linhas, 0) AS aprovadas,
+  COALESCE(q.linhas, 0) AS quarentena,
+  a.duplicatas
+FROM meses AS m
+LEFT JOIN bronze AS b USING (dt)
+LEFT JOIN auditoria AS a USING (dt)
+LEFT JOIN aprovadas AS ap USING (dt)
+LEFT JOIN quarentena AS q USING (dt)
+WHERE b.linhas IS NULL
+   OR a.linhas_bronze IS NULL
+   OR a.linhas_bronze != b.linhas
+   OR b.linhas != COALESCE(ap.linhas, 0) + COALESCE(q.linhas, 0) + a.duplicatas

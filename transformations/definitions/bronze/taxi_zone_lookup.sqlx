@@ -1,0 +1,20 @@
+config {
+  type: "operations",
+  schema: "bronze",
+  name: "taxi_zone_lookup",
+  hasOutput: true,
+  tags: ["bronze"],
+  description: "Tabela externa sobre o CSV de zonas da TLC (raw/misc/taxi_zone_lookup.csv), gravado pelo job de ingestão."
+}
+
+CREATE OR REPLACE EXTERNAL TABLE ${self()} (
+  LocationID INT64,
+  Borough STRING,
+  Zone STRING,
+  service_zone STRING
+)
+OPTIONS (
+  format = 'CSV',
+  skip_leading_rows = 1,
+  uris = ['gs://${dataform.projectConfig.vars.gcs_bucket}/raw/misc/taxi_zone_lookup.csv']
+)

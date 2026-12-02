@@ -1,0 +1,47 @@
+config {
+  type: "operations",
+  schema: "bronze",
+  name: "yellow_viagens",
+  hasOutput: true,
+  tags: ["bronze"],
+  description: "Corridas brutas no contrato de 21 colunas, particionadas por dt (mês do arquivo). Carregadas mês a mês pela procedure bronze.carregar_yellow_viagens."
+}
+
+js {
+  const { definicoes, COLUNAS_NOVAS } = require("includes/contrato");
+  const { procedimentoCarga } = require("includes/bronze");
+  const { filtroJanela } = require("includes/silver");
+  const vars = dataform.projectConfig.vars;
+  const projeto = dataform.projectConfig.defaultDatabase;
+  const dataset = `${projeto}.bronze`;
+  filtroJanela("dt", vars.data_inicio, vars.data_fim); // valida a janela na compilação
+}
+
+-- Ambiente novo: cria a tabela no contrato. No dev, o baseline de 2022 já existe.
+CREATE TABLE IF NOT EXISTS ${self()} (
+  ${definicoes().join(",\n  ")},
+  dt DATE
+)
+PARTITION BY dt
+
+---
+
+-- Baseline de 2022 (19 colunas): ganha as colunas das eras novas sem recarregar nada.
+ALTER TABLE ${self()}
+  ${definicoes(COLUNAS_NOVAS).map((d) => `ADD COLUMN IF NOT EXISTS ${d}`).join(",\n  ")}
+
+---
+
+${procedimentoCarga({
+  procedure: `${dataset}.carregar_yellow_viagens`,
+  alvo: `${dataset}.yellow_viagens`,
+  dataset: dataset,
+})}
+
+---
+
+CALL `${dataset}.carregar_yellow_viagens`(
+  DATE '${vars.data_inicio}',
+  DATE '${vars.data_fim}',
+  '${vars.gcs_bucket}'
+)

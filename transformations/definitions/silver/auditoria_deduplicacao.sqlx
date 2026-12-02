@@ -1,0 +1,43 @@
+config {
+  type: "incremental",
+  // Sem full refresh: ele recriaria a tabela só com a janela e apagaria o histórico.
+  protected: true,
+  schema: "silver",
+  name: "auditoria_deduplicacao",
+  tags: ["silver"],
+  bigquery: { partitionBy: "dt" },
+  description: "Quanto a deduplicação da Q5 removeu, por mês (dt) e fornecedor. Fecha o invariante bronze = aprovadas + quarentena + duplicatas."
+}
+
+js {
+  const { filtroJanela } = require("includes/silver");
+  const vars = dataform.projectConfig.vars;
+}
+
+pre_operations {
+  ${when(incremental(), `DELETE FROM ${self()} WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}`)}
+}
+
+-- Um grupo = uma chave da Q5. GROUP BY trata nulos como iguais, como o PARTITION BY da silver.
+WITH grupos AS (
+  SELECT
+    dt,
+    SAFE_CAST(VendorID AS INT64) AS vendor_id,
+    COUNT(*) AS linhas,
+    MIN(SAFE_CAST(tpep_pickup_datetime AS TIMESTAMP)) AS min_pickup,
+    MAX(SAFE_CAST(tpep_pickup_datetime AS TIMESTAMP)) AS max_pickup
+  FROM ${ref("bronze", "yellow_viagens")}
+  WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}
+  GROUP BY dt, VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID
+)
+SELECT
+  dt,
+  vendor_id,
+  SUM(linhas) AS linhas_bronze,
+  COUNT(*) AS linhas_unicas,
+  SUM(linhas) - COUNT(*) AS duplicatas_removidas,
+  MIN(min_pickup) AS min_pickup_datetime,
+  MAX(max_pickup) AS max_pickup_datetime,
+  CURRENT_TIMESTAMP() AS executado_em
+FROM grupos
+GROUP BY dt, vendor_id
