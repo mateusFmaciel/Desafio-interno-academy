@@ -137,7 +137,14 @@ Todas as tabelas de corridas são particionadas por **`dt`** (o mês do arquivo)
 | `gold.perfil_horario` | `dt` × `dia_semana` × `hora_embarque` | `yellow_viagens` | corridas, ticket médio, duração e velocidade médias | Q7 (hora de pico), padrões temporais |
 | `gold.zonas_mensal` | `dt` × `location_id` × papel (embarque/desembarque) | `yellow_viagens` + `dim_zonas` *(sem `UNION` com quarentena; apenas corridas aprovadas)* | corridas aprovadas, receita, ticket médio, gorjeta %, `eh_aeroporto` | Q6 *(sobre válidas)*, Q8, Q9 |
 
-- **Q1–Q6 pedem "todas as corridas".** Na `gold`, isso vira aprovadas + quarentena, depois da deduplicação: a deduplicação física foi decisão sua. Por isso a `gold` reconcilia com o DuckDB aplicado à **base deduplicada**. Em 2022-01, isso dá 2.452.562 corridas e 78.559 rejeitadas pela Q4, contra 2.463.931 e 89.926 no gabarito bruto. A segunda referência do gabarito (sobre a base deduplicada) entra no passo 8.
+- **Refinamentos da implementação (passo 8, 2026-12-02):**
+  - `kpi_diario` e `pagamentos_mensal` também leem a quarentena (ambas são `silver`): as métricas sem sufixo são só das aprovadas, e as colunas `*_todas` (aprovadas + quarentena) respondem Q2, Q3 e Q5.
+  - `perfil_horario` tem o grão `dt` × `data_embarque` × `hora_embarque`, com `dia_semana` como atributo. A data permite à Q7 achar a hora de pico dentro do dia de pico; o mapa de calor agrega por `dia_semana`.
+  - `zonas_mensal` ganha `classe_trajeto` ('Aeroporto' se o embarque ou o desembarque é aeroporto) no grão, para o filtro local da Página 3.
+  - `qualidade_mensal` traz `qtd_invalidas_q4` (as 6 regras do enunciado), uma coluna `qtd_falha_<regra>` por regra e `min_embarque`/`max_embarque` (Q1).
+  - Nenhuma tabela guarda média ou %: tudo é razão de somas no Looker Studio (as fórmulas estão na descrição das colunas).
+  - **Assertions:** as built-in de cada tabela, mais `gold_reconciliacao`, que confere, por `dt`, se as 5 tabelas contam as mesmas corridas.
+- **Q1–Q6 pedem "todas as corridas".** Na `gold`, isso vira aprovadas + quarentena, depois da deduplicação: a deduplicação física foi decisão sua. Por isso a `gold` reconcilia com o DuckDB aplicado à **base deduplicada**. Em 2022-01, isso dá 2.452.562 corridas e 78.559 rejeitadas pela Q4, contra 2.463.931 e 89.926 no gabarito bruto. A segunda referência (`tests/gabarito/esperado_2022_01_dedup.json`) roda o mesmo `desafio.sql`: Q1–Q5 sobre a base deduplicada, e Q6–Q9 sobre a deduplicada **e aprovada pelas 11 regras**, porque a `gold` lê só as aprovadas. A conferência é `scripts/conferir_gold.py`.
 - **Assertions:**
   - **`gold`:** as built-in, com `dependOnDependencyAssertions: true`.
   - **`silver`:** assertions customizadas, sempre filtrando `dt`. Elas cobrem:
