@@ -65,6 +65,16 @@ function mesValido(valor, nome) {
   return valor;
 }
 
+// ignorar_ausentes chega como texto ("true"/"false") do workflow_settings ou do Cloud
+// Workflows. Outro valor falha na compilação (não vira SQL). Ausente = false (estrito).
+function ignorarAusentes(valor) {
+  if (valor === undefined) return false;
+  if (!["true", "false"].includes(String(valor))) {
+    throw new Error(`ignorar_ausentes precisa ser "true" ou "false", recebido: ${valor}`);
+  }
+  return String(valor) === "true";
+}
+
 function filtroJanela(coluna, inicio, fim) {
   mesValido(inicio, "data_inicio");
   mesValido(fim, "data_fim");
@@ -129,4 +139,11 @@ SELECT
 FROM deduplicadas`;
 }
 
-module.exports = { REGRAS, COLUNAS_SILVER, mesValido, filtroJanela, corridasClassificadas };
+module.exports = {
+  REGRAS,
+  COLUNAS_SILVER,
+  mesValido,
+  ignorarAusentes,
+  filtroJanela,
+  corridasClassificadas,
+};

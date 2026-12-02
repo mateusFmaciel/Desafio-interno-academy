@@ -2,13 +2,14 @@ config {
   type: "assertion",
   name: "silver_invariante_contagem",
   tags: ["silver"],
-  description: "Por mês da janela: a bronze tem o mês e linhas da bronze = aprovadas + quarentena + duplicatas removidas. Devolve os meses que não fecham."
+  description: "Por mês da janela: a bronze tem o mês e linhas da bronze = aprovadas + quarentena + duplicatas removidas. Com ignorar_ausentes (janela móvel), cobra só os meses que entraram na bronze. Devolve os meses que não fecham."
 }
 
 js {
-  const { filtroJanela } = require("includes/silver");
+  const { filtroJanela, ignorarAusentes } = require("includes/silver");
   const vars = dataform.projectConfig.vars;
   const janela = filtroJanela("dt", vars.data_inicio, vars.data_fim);
+  const ignorar = ignorarAusentes(vars.ignorar_ausentes);
 }
 
 WITH auditoria AS (
@@ -26,11 +27,15 @@ quarentena AS (
 bronze AS (
   SELECT dt, COUNT(*) AS linhas FROM ${ref("bronze", "yellow_viagens")} WHERE ${janela} GROUP BY dt
 ),
--- Parte do calendário, não da bronze: um mês da janela que não chegou à bronze também falha.
+-- Estrito (backfill): parte do calendário, então um mês da janela que não chegou à bronze
+-- também falha. Com ignorar_ausentes (janela móvel), o mês ainda não publicado foi pulado
+-- de propósito pela procedure: cobra só os meses que estão na bronze.
 meses AS (
-  SELECT dt
+  ${ignorar
+    ? "SELECT dt FROM bronze"
+    : `SELECT dt
   FROM UNNEST(GENERATE_DATE_ARRAY(
-    DATE '${vars.data_inicio}', DATE '${vars.data_fim}', INTERVAL 1 MONTH)) AS dt
+    DATE '${vars.data_inicio}', DATE '${vars.data_fim}', INTERVAL 1 MONTH)) AS dt`}
 )
 SELECT
   m.dt,

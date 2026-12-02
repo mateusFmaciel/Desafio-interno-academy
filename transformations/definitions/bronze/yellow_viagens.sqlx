@@ -10,7 +10,7 @@ config {
 js {
   const { definicoes, COLUNAS_NOVAS } = require("includes/contrato");
   const { procedimentoCarga } = require("includes/bronze");
-  const { filtroJanela } = require("includes/silver");
+  const { filtroJanela, ignorarAusentes } = require("includes/silver");
   const vars = dataform.projectConfig.vars;
   const projeto = dataform.projectConfig.defaultDatabase;
   const dataset = `${projeto}.bronze`;
@@ -43,5 +43,6 @@ ${procedimentoCarga({
 CALL `${dataset}.carregar_yellow_viagens`(
   DATE '${vars.data_inicio}',
   DATE '${vars.data_fim}',
-  '${vars.gcs_bucket}'
+  '${vars.gcs_bucket}',
+  ${ignorarAusentes(vars.ignorar_ausentes) ? "TRUE" : "FALSE"}
 )

@@ -2,22 +2,17 @@ config {
   type: "assertion",
   name: "gold_reconciliacao",
   tags: ["gold"],
-  description: "Por mês da janela, as 5 tabelas da gold existem e contam as mesmas corridas: aprovadas (qualidade_mensal) = kpi_diario = pagamentos_mensal = perfil_horario = zonas_mensal (cada papel), e aprovadas + quarentena = as colunas _todas. Devolve os meses que não fecham. Lê só a gold, filtrada por dt."
+  description: "Por mês da janela, as 5 tabelas da gold existem e contam as mesmas corridas: aprovadas (qualidade_mensal) = kpi_diario = pagamentos_mensal = perfil_horario = zonas_mensal (cada papel), e aprovadas + quarentena = as colunas _todas. Com ignorar_ausentes (janela móvel), cobra os meses presentes em alguma tabela da gold. Devolve os meses que não fecham. Lê só a gold, filtrada por dt."
 }
 
 js {
-  const { filtroJanela } = require("includes/silver");
+  const { filtroJanela, ignorarAusentes } = require("includes/silver");
   const vars = dataform.projectConfig.vars;
   const janela = filtroJanela("dt", vars.data_inicio, vars.data_fim);
+  const ignorar = ignorarAusentes(vars.ignorar_ausentes);
 }
 
--- Parte do calendário, não da gold: um mês da janela que sumiu de todas as tabelas também falha.
-WITH meses AS (
-  SELECT dt
-  FROM UNNEST(GENERATE_DATE_ARRAY(
-    DATE '${vars.data_inicio}', DATE '${vars.data_fim}', INTERVAL 1 MONTH)) AS dt
-),
-qualidade AS (
+WITH qualidade AS (
   SELECT dt, SUM(qtd_aprovadas) AS aprovadas, SUM(linhas_unicas) AS unicas
   FROM ${ref("qualidade_mensal")} WHERE ${janela} GROUP BY dt
 ),
@@ -38,6 +33,20 @@ zonas AS (
     SUM(IF(papel = 'embarque', qtd_corridas, 0)) AS embarques,
     SUM(IF(papel = 'desembarque', qtd_corridas, 0)) AS desembarques
   FROM ${ref("zonas_mensal")} WHERE ${janela} GROUP BY dt
+),
+-- Estrito: parte do calendário, então um mês que sumiu de todas as tabelas também falha.
+-- Com ignorar_ausentes: os meses presentes em qualquer uma das 5 (o ausente foi pulado na
+-- bronze de propósito); o mês que está numa e falta noutra continua falhando. Não dá para
+-- partir da silver: um ref() da silver aqui faria as tabelas da gold dependerem desta
+-- assertion (dependOnDependencyAssertions) e fecharia um ciclo no grafo.
+meses AS (
+  ${ignorar
+    ? `SELECT dt FROM qualidade UNION DISTINCT SELECT dt FROM kpi
+  UNION DISTINCT SELECT dt FROM pagamentos UNION DISTINCT SELECT dt FROM horario
+  UNION DISTINCT SELECT dt FROM zonas`
+    : `SELECT dt
+  FROM UNNEST(GENERATE_DATE_ARRAY(
+    DATE '${vars.data_inicio}', DATE '${vars.data_fim}', INTERVAL 1 MONTH)) AS dt`}
 )
 SELECT m.dt, q.aprovadas, q.unicas, k.aprovadas AS kpi, k.todas AS kpi_todas,
   p.aprovadas AS pagamentos, p.todas AS pagamentos_todas, h.aprovadas AS horario,
