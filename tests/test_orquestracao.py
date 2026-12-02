@@ -1,21 +1,38 @@
 """Workflow (scheduling/pipeline.yaml), scripts de deploy e a flag ignorar_ausentes, sem GCP.
 
-O Cloud Workflows não roda localmente: estes testes leem o YAML e conferem a estrutura que
-garante o comportamento (modos, ordem, vars, retry). A execução real é validada na GCP.
+Dois tipos de teste:
+- comportamento: o YAML roda no emulador (tests/emulador_workflows.py) contra um fake da TLC,
+  do Dataform e do Cloud Run, que anota cada chamada (o job rodou? o watermark avançou?);
+- estrutura: o que o emulador não cobre (retry em toda chamada, nomes fixos, scripts).
+A sintaxe real só é provada no deploy na GCP.
 """
 
+import base64
+import json
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 import yaml
 
-from ingestion.periodo import MESES_JANELA
+from tests.emulador_workflows import Emulador, ErroWorkflow
 
 RAIZ = Path(__file__).resolve().parent.parent
 PIPELINE = RAIZ / "scheduling" / "pipeline.yaml"
 SCHEDULER = RAIZ / "scheduling" / "scheduler.sh"
 DEPLOY_WORKFLOW = RAIZ / "scheduling" / "workflow.sh"
 SETTINGS = RAIZ / "transformations" / "workflow_settings.yaml"
+TLC = "https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_"
+ENV = {
+    "GOOGLE_CLOUD_PROJECT_ID": "proj",
+    "GOOGLE_CLOUD_LOCATION": "us-central1",
+    "JOB_INGESTAO": "ingestao-yellow",
+    "DATAFORM_REPO": "repo",
+    "DATAFORM_SA": "sa-dataform@proj.iam",
+    "GCS_BUCKET": "bucket-raw",
+    "WATERMARK_INICIAL": "2026-09",
+}
 
 
 def carregar() -> dict:
@@ -38,61 +55,315 @@ def passos(no: object) -> dict[str, dict]:
     return achados
 
 
-def atribuicoes(no: object) -> dict:
-    """Um dict com todas as variáveis de um bloco `assign` (lista de {nome: valor})."""
-    return {nome: valor for item in no for nome, valor in item.items()}
+class GcpFake:
+    """TLC, Dataform e Cloud Run de mentira. Anota as chamadas em `chamadas`.
+
+    `tlc`: {mês: [códigos do HEAD]}; o último código se repete. Mês ausente responde 404.
+    """
+
+    def __init__(self, watermark="2026-09", workspace=True, tlc=None, dataform="SUCCEEDED"):
+        self.watermark = watermark
+        self.workspace = workspace
+        self.tlc = {mes: list(codigos) for mes, codigos in (tlc or {}).items()}
+        self.dataform = dataform
+        self.job_ok = True
+        self.chamadas: list[tuple] = []
+        self.logs: list = []
+        self.esperas = 0
+
+    # --- registro ----------------------------------------------------------------------
+    def tipos(self, tipo: str) -> list[tuple]:
+        return [c for c in self.chamadas if c[0] == tipo]
+
+    def env_do_job(self) -> dict:
+        (_, _, corpo), *_ = self.tipos("job")
+        env = corpo["overrides"]["containerOverrides"][0]["env"]
+        return {item["name"]: item["value"] for item in env}
+
+    def compilacao(self) -> dict:
+        (_, corpo), *_ = self.tipos("compilar")
+        return corpo
+
+    # --- serviços ----------------------------------------------------------------------
+    def log(self, conteudo):
+        self.logs.append(conteudo)
+
+    def dormir(self, _segundos):
+        self.esperas += 1
+
+    def executar_job(self, nome, corpo):
+        self.chamadas.append(("job", nome, corpo))
+        return {"metadata": {"name": f"{nome}/executions/e1"}}
+
+    def consultar_execucao(self, nome):
+        if self.job_ok:
+            return {"name": nome, "completionTime": "t", "succeededCount": 1, "taskCount": 1}
+        return {"name": nome, "completionTime": "t", "failedCount": 1, "taskCount": 1}
+
+    def http(self, metodo, url, corpo, query):
+        if url.startswith(TLC):
+            mes = url.removeprefix(TLC).removesuffix(".parquet")
+            self.chamadas.append(("head", mes))
+            fila = self.tlc.get(mes, [404])
+            return (fila.pop(0) if len(fila) > 1 else fila[0]), None
+        if url.endswith("/workspaces/estado-scheduler"):
+            self.chamadas.append(("workspace", metodo))
+            return (200, {}) if self.workspace else (404, None)
+        if url.endswith("/workspaces") and metodo == "POST":
+            self.chamadas.append(("criar_workspace", query["workspaceId"]))
+            self.workspace = True
+            return 200, {}
+        if url.endswith(":queryDirectoryContents"):
+            self.chamadas.append(("listar_workspace",))
+            if self.watermark is None:
+                return 200, {}  # workspace vazio: a API omite directoryEntries
+            return 200, {"directoryEntries": [{"file": "outro.txt"}, {"file": "watermark.json"}]}
+        if url.endswith(":readFile"):
+            self.chamadas.append(("ler_watermark", query["path"]))
+            if self.watermark is None:
+                return 404, None
+            conteudo = json.dumps({"ultimo_mes": self.watermark}).encode()
+            return 200, {"fileContents": base64.b64encode(conteudo).decode()}
+        if url.endswith(":writeFile"):
+            self.chamadas.append(("gravar_watermark", corpo["path"]))
+            self.watermark = json.loads(base64.b64decode(corpo["contents"]))["ultimo_mes"]
+            return 200, {}
+        if url.endswith("/compilationResults"):
+            self.chamadas.append(("compilar", corpo))
+            return 200, {"name": "projects/proj/locations/us-central1/repositories/repo/c/1"}
+        if url.endswith("/workflowInvocations"):
+            self.chamadas.append(("invocar", corpo))
+            return 200, {"name": "projects/proj/locations/us-central1/repositories/repo/i/1"}
+        if url.endswith(":query"):
+            return 200, {"workflowInvocationActions": []}
+        if "/i/1" in url:
+            return 200, {"state": self.dataform}
+        raise AssertionError(f"chamada inesperada: {metodo} {url}")
 
 
-def nomes_dos_passos(subworkflow: dict) -> list[str]:
-    return [next(iter(item)) for item in subworkflow["steps"]]
+def rodar(entrada, fake: GcpFake, agora=datetime(2026, 12, 2, 9, tzinfo=UTC), env=None):
+    return Emulador(carregar(), fake, env or ENV, agora).rodar(entrada)
+
+
+# --- comportamento: modo agendado ({}) -------------------------------------------------
+
+
+def test_agendado_sem_meses_novos_encerra_antes_do_job_e_do_dataform():
+    """Protege contra gastar container e BigQuery quando a TLC não publicou nada novo."""
+    fake = GcpFake(watermark="2026-09", tlc={"2026-10": [403]})
+
+    resultado = rodar({}, fake)
+
+    assert resultado == {"modo": "agendado", "status": "sem_meses_novos", "ultimo_mes": "2026-09"}
+    assert fake.tipos("job") == [] and fake.tipos("compilar") == [] and fake.tipos("invocar") == []
+    assert fake.tipos("gravar_watermark") == []
+    assert {"mensagem": "sem_meses_novos", "ultimo_mes": "2026-09"} in fake.logs
+    # 403 persistente: 1 HEAD + 3 tentativas, e a varredura para no 1º mês ausente (não vê 11).
+    assert fake.tipos("head") == [("head", "2026-10")] * 4
+
+
+def test_agendado_com_um_mes_novo_processa_e_avanca_o_watermark():
+    """Protege contra o mês novo não ser processado ou o watermark não sair do lugar."""
+    fake = GcpFake(watermark="2026-09", tlc={"2026-10": [200], "2026-11": [404]})
+
+    resultado = rodar({}, fake)
+
+    assert fake.env_do_job() == {"INGESTAO_INICIO": "2026-10", "INGESTAO_FIM": "2026-10"}
+    variaveis = fake.compilacao()["codeCompilationConfig"]["vars"]
+    assert (variaveis["data_inicio"], variaveis["data_fim"]) == ("2026-10-01", "2026-10-01")
+    assert variaveis["ignorar_ausentes"] == "false"
+    assert fake.watermark == "2026-10"
+    assert resultado["status"] == "processado"
+
+
+def test_agendado_com_tres_meses_novos_processa_o_lote_numa_execucao():
+    """Protege contra processar um mês por semana quando a TLC solta vários de uma vez."""
+    fake = GcpFake(watermark="2026-09", tlc={"2026-10": [200], "2026-11": [200], "2026-12": [200]})
+
+    rodar({}, fake, agora=datetime(2027, 1, 15, 9, tzinfo=UTC))
+
+    assert fake.env_do_job() == {"INGESTAO_INICIO": "2026-10", "INGESTAO_FIM": "2026-12"}
+    assert len(fake.tipos("job")) == 1 and len(fake.tipos("invocar")) == 1
+    assert fake.watermark == "2026-12"
+
+
+@pytest.mark.parametrize("estado", ["FAILED", "CANCELLED"])
+def test_falha_no_dataform_nao_avanca_o_watermark(estado):
+    """Protege contra marcar como processado um mês cujo Dataform falhou (two-phase commit)."""
+    fake = GcpFake(watermark="2026-09", tlc={"2026-10": [200], "2026-11": [404]}, dataform=estado)
+
+    with pytest.raises(ErroWorkflow, match=f"Dataform terminou em {estado}"):
+        rodar({}, fake)
+
+    assert fake.tipos("gravar_watermark") == []
+    assert fake.watermark == "2026-09"
+
+
+def test_falha_no_job_nao_chama_o_dataform_nem_avanca_o_watermark():
+    """Protege contra o Dataform rodar sobre um GCS incompleto depois de o job falhar."""
+    fake = GcpFake(watermark="2026-09", tlc={"2026-10": [200], "2026-11": [404]})
+    fake.job_ok = False
+
+    with pytest.raises(ErroWorkflow, match="execução do job falhou"):
+        rodar({}, fake)
+
+    assert fake.tipos("compilar") == [] and fake.watermark == "2026-09"
+
+
+def test_403_passageiro_no_head_e_repetido_antes_de_concluir():
+    """Protege contra um rate limit do CloudFront ser lido como "mês não publicado"."""
+    fake = GcpFake(watermark="2026-09", tlc={"2026-10": [403, 200], "2026-11": [404]})
+
+    rodar({}, fake)
+
+    assert fake.watermark == "2026-10"
+
+
+def test_5xx_persistente_no_head_falha_o_workflow():
+    """Protege contra uma TLC fora do ar ser lida como "nada publicado" (sucesso falso)."""
+    fake = GcpFake(watermark="2026-09", tlc={"2026-10": [503]})
+
+    with pytest.raises(ErroWorkflow):
+        rodar({}, fake)
+
+    assert fake.tipos("job") == []
+
+
+def test_agendado_processa_no_maximo_6_meses_por_execucao():
+    """Protege contra um watermark muito atrasado estourar a cota diária do BigQuery."""
+    publicados = {f"2026-{m:02d}": [200] for m in range(2, 12)}
+    fake = GcpFake(watermark="2026-01", tlc=publicados)
+
+    rodar({}, fake)
+
+    assert fake.env_do_job() == {"INGESTAO_INICIO": "2026-02", "INGESTAO_FIM": "2026-07"}
+    assert fake.watermark == "2026-07"
+    assert len(fake.tipos("head")) == 6  # nem consulta além do limite
+
+
+def test_sem_watermark_usa_o_inicial_e_cria_o_workspace_de_estado():
+    """Protege contra a 1ª execução agendada falhar porque o estado ainda não existe."""
+    fake = GcpFake(watermark=None, workspace=False, tlc={"2026-10": [200], "2026-11": [404]})
+
+    rodar({}, fake)
+
+    assert fake.tipos("criar_workspace") == [("criar_workspace", "estado-scheduler")]
+    assert fake.watermark == "2026-10"  # WATERMARK_INICIAL = 2026-09, + 1 mês
+
+
+@pytest.mark.parametrize("watermark", ["2026-11", "2027-01"])  # em dia, e à frente do relógio
+def test_agendado_sem_candidatos_nem_consulta_a_tlc(watermark):
+    """Protege contra fazer HEAD (ou pior, rodar o job) quando não há mês a procurar."""
+    fake = GcpFake(watermark=watermark)
+
+    resultado = rodar({}, fake)
+
+    assert resultado["status"] == "sem_meses_novos"
+    assert fake.tipos("head") == [] and fake.tipos("job") == []
+
+
+def test_agendado_atravessa_a_virada_do_ano():
+    """Protege contra errar o mês seguinte a dezembro (2026-12 -> 2027-01)."""
+    fake = GcpFake(watermark="2026-12", tlc={"2027-01": [200], "2027-02": [404]})
+
+    rodar({}, fake, agora=datetime(2027, 3, 3, 9, tzinfo=UTC))
+
+    assert fake.env_do_job() == {"INGESTAO_INICIO": "2027-01", "INGESTAO_FIM": "2027-01"}
+    assert fake.watermark == "2027-01"
+
+
+def test_workspace_existente_sem_arquivo_usa_o_watermark_inicial():
+    """Protege contra depender do código de erro do readFile para arquivo ausente."""
+    fake = GcpFake(watermark=None, workspace=True, tlc={"2026-10": [200], "2026-11": [404]})
+
+    rodar({}, fake)
+
+    assert fake.tipos("criar_workspace") == [] and fake.tipos("ler_watermark") == []
+    assert fake.watermark == "2026-10"
+    assert {"mensagem": "watermark lido", "ultimo_mes": "2026-09", "origem": "inicial"} in fake.logs
+
+
+def test_watermark_invalido_falha_sem_rodar_nada():
+    """Protege contra um watermark adulterado ou malformado virar uma janela absurda."""
+    fake = GcpFake(watermark="2026-13")
+
+    with pytest.raises(ErroWorkflow, match="watermark inválido"):
+        rodar({}, fake)
+
+    assert fake.tipos("head") == [] and fake.tipos("job") == []
+
+
+# --- comportamento: modo manual ({"inicio", "fim"}) ------------------------------------
+
+
+def test_backfill_manual_esparso_nao_le_nem_grava_o_watermark():
+    """Protege contra um backfill histórico (2015) mexer no ponteiro do agendamento."""
+    fake = GcpFake(watermark="2026-09")
+
+    resultado = rodar({"inicio": "2015-01", "fim": "2015-03"}, fake)
+
+    assert fake.env_do_job() == {"INGESTAO_INICIO": "2015-01", "INGESTAO_FIM": "2015-03"}
+    assert fake.compilacao()["gitCommitish"] == "main"
+    for tipo in ("workspace", "ler_watermark", "gravar_watermark", "head"):
+        assert fake.tipos(tipo) == [], tipo
+    assert fake.watermark == "2026-09" and resultado["modo"] == "manual"
+
+
+def test_backfill_antes_de_2011_e_bloqueado():
+    """Protege contra baixar o legado 2009–2010 (raw/yellow_legacy/), que quebra a bronze."""
+    fake = GcpFake()
+
+    with pytest.raises(ErroWorkflow, match="período legado 2009-2010 ainda não habilitado"):
+        rodar({"inicio": "2010-12", "fim": "2011-02"}, fake)
+
+    assert fake.chamadas == []
+
+
+def test_backfill_a_partir_de_2011_01_e_aceito():
+    """Protege contra o bloqueio do legado barrar também o 1º mês da era 2011+."""
+    fake = GcpFake()
+
+    rodar({"inicio": "2011-01", "fim": "2011-01"}, fake)
+
+    assert fake.env_do_job() == {"INGESTAO_INICIO": "2011-01", "INGESTAO_FIM": "2011-01"}
+
+
+def test_branch_opcional_vira_o_gitcommitish_do_dataform():
+    """Protege contra testar uma branch do Dataform e compilar a main sem perceber."""
+    fake = GcpFake()
+
+    rodar({"inicio": "2022-01", "fim": "2022-01", "branch": "feat/x"}, fake)
+
+    assert fake.compilacao()["gitCommitish"] == "feat/x"
+    assert {"mensagem": "compilando o Dataform fora da main", "branch": "feat/x"} in fake.logs
+
+
+@pytest.mark.parametrize(
+    "entrada",
+    [
+        {"inicio": "2022-02", "fim": "2022-01"},  # invertido
+        {"inicio": "2022-1", "fim": "2022-01"},  # formato
+        {"inicio": "2022-01"},  # sem fim
+        {"branch": "main"},  # branch sem período
+        {"inicio": "2022-01", "fim": "2022-01", "branch": "main; rm"},  # branch suspeita
+    ],
+)
+def test_entrada_invalida_falha_antes_de_qualquer_chamada(entrada):
+    """Protege contra uma entrada malformada disparar o job, o Dataform ou o watermark."""
+    fake = GcpFake()
+
+    with pytest.raises(ErroWorkflow):
+        rodar(entrada, fake)
+
+    assert fake.chamadas == []
+
+
+# --- estrutura -------------------------------------------------------------------------
 
 
 def test_workflow_recebe_um_parametro_de_entrada():
     """Protege contra a entrada do Scheduler ({}) ou do backfill não chegar ao Workflow."""
     assert carregar()["main"]["params"] == ["entrada"]
-
-
-def test_modo_agendado_chama_o_job_sem_overrides_e_ignora_meses_ausentes():
-    """Protege contra a janela móvel falhar por mês não publicado, ou o job perder a janela dele."""
-    agendado = atribuicoes(passos(carregar())["modo_agendado"]["assign"])
-
-    assert agendado["ignorar_ausentes"] == "true"
-    assert agendado["corpo_job"] == {}  # sem containerOverrides: o job usa a própria janela
-
-
-def test_modo_manual_injeta_o_periodo_no_job_e_e_estrito():
-    """Protege contra um backfill rodar a janela móvel ou pular um mês ausente em silêncio."""
-    manual = atribuicoes(passos(carregar())["modo_manual"]["assign"])
-
-    assert manual["ignorar_ausentes"] == "false"
-    env = manual["corpo_job"]["overrides"]["containerOverrides"][0]["env"]
-    assert [variavel["name"] for variavel in env] == ["INGESTAO_INICIO", "INGESTAO_FIM"]
-    assert manual["data_inicio"] == '${entrada.inicio + "-01"}'
-
-
-def test_janela_do_workflow_e_a_mesma_do_job():
-    """Protege contra o Dataform processar meses diferentes dos que o job baixou na janela móvel."""
-    janela = carregar()["janela_movel"]
-    deslocamentos = [
-        corpo["args"]["indice"]
-        for corpo in passos(janela).values()
-        if corpo.get("call") == "primeiro_dia"
-    ]
-
-    assert deslocamentos == [f"${{atual - {MESES_JANELA}}}", "${atual - 1}"]
-
-
-def test_job_termina_antes_do_dataform_comecar():
-    """Protege contra o Dataform rodar sobre um GCS incompleto (job ainda rodando ou falho)."""
-    ordem = nomes_dos_passos(carregar()["main"])
-
-    assert (
-        ordem.index("executar_job") < ordem.index("aguardar_job") < ordem.index("compilar_dataform")
-    )
-    # Nenhum `except` engole a falha do job: ela derruba o Workflow antes do Dataform.
-    todos = passos(carregar()["main"])
-    assert "except" not in todos["executar_job"]
-    assert "raise" in yaml.safe_dump(carregar()["aguardar_execucao_job"])
 
 
 def test_dataform_compila_a_main_com_as_4_vars_e_roda_sob_a_sa_dataform():
@@ -101,7 +372,7 @@ def test_dataform_compila_a_main_com_as_4_vars_e_roda_sob_a_sa_dataform():
     compilacao = todos["compilar_dataform"]["try"]["args"]["body"]
     invocacao = todos["invocar_dataform"]["try"]["args"]["body"]
 
-    assert compilacao["gitCommitish"] == "main"
+    assert compilacao["gitCommitish"] == "${branch}"
     assert compilacao["codeCompilationConfig"]["defaultDatabase"] == "${projeto}"
     assert set(compilacao["codeCompilationConfig"]["vars"]) == {
         "data_inicio",
@@ -121,14 +392,25 @@ def test_polling_do_dataform_falha_em_failed_e_cancelled():
     assert "raise" in texto
 
 
-def test_todo_next_aponta_para_um_passo_existente():
-    """Protege contra um `next` para passo inexistente, que o gcloud workflows deploy rejeita."""
+def test_todo_next_aponta_para_um_passo_alcancavel():
+    """Protege contra `next` para passo inexistente ou aninhado, que o deploy rejeita."""
     especiais = {"end", "break", "continue", "return"}
+
+    def conferir(bloco: list, visiveis: set[str], onde: str):
+        nomes = visiveis | {next(iter(item)) for item in bloco}
+        for item in bloco:
+            nome, corpo = next(iter(item.items()))
+            alvos = [corpo.get("next")] + [c.get("next") for c in corpo.get("switch", [])]
+            for alvo in filter(None, alvos):
+                assert alvo in nomes | especiais, f"{onde}.{nome}: next {alvo}"
+            filhos = [corpo] + corpo.get("switch", []) + [corpo.get("try", {})]
+            filhos += [corpo.get("except", {}), corpo.get("for", {})]
+            for filho in filhos:
+                if "steps" in filho:
+                    conferir(filho["steps"], nomes, f"{onde}.{nome}")
+
     for nome_sub, sub in carregar().items():
-        existentes = set(passos(sub["steps"]))
-        alvos = re.findall(r"next: (\w+)", yaml.safe_dump(sub))
-        for alvo in alvos:
-            assert alvo in existentes | especiais, f"{nome_sub}: next {alvo}"
+        conferir(sub["steps"], set(), nome_sub)
 
 
 def test_toda_chamada_externa_tem_retry():
@@ -147,7 +429,13 @@ def test_workflow_sem_projeto_bucket_ou_sa_fixos_e_sem_chamar_o_gcs():
 
     assert not re.search(r"nyc-taxi|iam\.gserviceaccount\.com|-raw\b", texto)
     assert "storage.googleapis.com" not in texto and "googleapis.storage" not in texto
-    for variavel in ("JOB_INGESTAO", "DATAFORM_REPO", "DATAFORM_SA", "GCS_BUCKET"):
+    for variavel in (
+        "JOB_INGESTAO",
+        "DATAFORM_REPO",
+        "DATAFORM_SA",
+        "GCS_BUCKET",
+        "WATERMARK_INICIAL",
+    ):
         assert f'sys.get_env("{variavel}")' in texto
 
 
@@ -172,6 +460,11 @@ def test_scripts_de_deploy_nao_fixam_projeto_nem_usam_chave():
         assert "nyc-taxi-lab-dev" not in texto, script.name
         assert "keys create" not in texto and ".json" not in texto, script.name
         assert ': "${GCP_PROJECT:?' in texto, script.name  # falha se o projeto não vier
+    # O agendado precisa de um ponto de partida enquanto não há watermark.json.
+    deploy = DEPLOY_WORKFLOW.read_text(encoding="utf-8")
+    assert re.search(r'WATERMARK_INICIAL="\$\{WATERMARK_INICIAL:-\d{4}-\d{2}\}"', deploy)
+    assert "WATERMARK_INICIAL inválido" in deploy  # formato conferido antes do deploy
+    assert 'WATERMARK_INICIAL: "${WATERMARK_INICIAL}"' in deploy
 
 
 def test_ignorar_ausentes_e_falso_por_padrao():

@@ -1,14 +1,22 @@
-# Pipeline Yellow Taxi (passo 11): Cloud Run Job de ingestão -> Dataform (bronze -> silver -> gold).
+# Pipeline Yellow Taxi (passos 11 e 12): Cloud Run Job de ingestão -> Dataform (bronze -> silver -> gold).
 # Roda sob a sa-workflows. Arquitetura: docs/arquitetura.md, seção 7. Deploy: scheduling/workflow.sh.
 #
 # Entrada (argumento da execução):
-#   {}                                       agendado (Cloud Scheduler): janela móvel de 5 meses,
-#                                            tolera mês ainda não publicado.
-#   {"inicio": "AAAA-MM", "fim": "AAAA-MM"}  backfill manual: período exato e estrito.
+#   {}  agendado (Cloud Scheduler). Lê o watermark (último mês processado), confere na TLC
+#       (HEAD) os meses seguintes até o mês anterior ao atual (no máximo 6) e processa o lote
+#       contíguo publicado. Sem mês novo: encerra antes do job e do Dataform (custo zero).
+#       O watermark só avança depois do Dataform terminar em SUCCEEDED (two-phase commit).
+#   {"inicio": "AAAA-MM", "fim": "AAAA-MM", "branch": "main"}  backfill manual, estrito.
+#       Não lê nem grava o watermark (backfills esparsos não mexem no agendamento).
+#       "branch" é opcional (padrão "main"): o gitCommitish da compilação do Dataform.
+#
+# Watermark: watermark.json ({"ultimo_mes": "AAAA-MM"}) no workspace estado-scheduler do
+# repositório Dataform (o roles/dataform.editor da sa-workflows já cobre: sem IAM novo).
+# Sem watermark ainda: WATERMARK_INICIAL (variável do deploy).
 #
 # Sem nome fixo: projeto e região são os do próprio Workflow; o resto vem das variáveis de
-# ambiente do deploy (JOB_INGESTAO, DATAFORM_REPO, DATAFORM_SA, GCS_BUCKET).
-# Sem acesso ao GCS: quem sabe se um mês existe é o job (HEAD na TLC) e a procedure da bronze.
+# ambiente do deploy (JOB_INGESTAO, DATAFORM_REPO, DATAFORM_SA, GCS_BUCKET, WATERMARK_INICIAL).
+# Sem acesso ao GCS: quem confere se um mês existe é o HEAD na TLC (aqui e no job).
 
 main:
   params: [entrada]
@@ -20,33 +28,32 @@ main:
           - job: ${"projects/" + projeto + "/locations/" + regiao + "/jobs/" + sys.get_env("JOB_INGESTAO")}
           - api_dataform: "https://dataform.googleapis.com/v1beta1/"
           - repositorio: ${"projects/" + projeto + "/locations/" + regiao + "/repositories/" + sys.get_env("DATAFORM_REPO")}
-          # Definidas aqui (e só atualizadas no switch abaixo) para valerem nos passos seguintes.
+          # Definidas aqui (e só atualizadas abaixo) para valerem nos passos seguintes.
           - modo: ""
-          - data_inicio: ""
-          - data_fim: ""
-          - ignorar_ausentes: "false"
-          - corpo_job: {}
+          - mes_inicio: ""
+          - mes_fim: ""
+          - branch: "main"
+          - novos: {}
     - entrada_padrao:
         switch:
           - condition: ${entrada == null}
             assign:
               - entrada: {}
-    # 1. Janela: o Workflow é o dono dela, e o Dataform recebe sempre o mesmo intervalo do job.
-    - resolver_janela:
+    # 1. Período: o Workflow é o dono dele, e o job e o Dataform recebem o mesmo intervalo.
+    - resolver_periodo:
         switch:
-          - condition: ${not("inicio" in entrada) and not("fim" in entrada)}
+          - condition: ${not("inicio" in entrada) and not("fim" in entrada) and not("branch" in entrada)}
             steps:
-              - calcular_janela_movel:
-                  call: janela_movel
-                  result: janela
+              - procurar_meses_novos:
+                  call: meses_novos
+                  args:
+                    repositorio_url: ${api_dataform + repositorio}
+                  result: novos
               - modo_agendado:
                   assign:
                     - modo: "agendado"
-                    - data_inicio: ${janela.inicio}
-                    - data_fim: ${janela.fim}
-                    - ignorar_ausentes: "true"
-                    # Sem containerOverrides: o job calcula a mesma janela (exigir_publicados=False).
-                    - corpo_job: {}
+                    - mes_inicio: ${novos.inicio}
+                    - mes_fim: ${novos.fim}
           - condition: ${"inicio" in entrada and "fim" in entrada}
             steps:
               - validar_periodo:
@@ -56,33 +63,80 @@ main:
                     # O Workflows não compara texto com ">": AAAAMM vira número (formato já validado).
                     - condition: ${int(text.replace_all(entrada.inicio, "-", "")) > int(text.replace_all(entrada.fim, "-", ""))}
                       raise: '${"início depois do fim: " + json.encode_to_string(entrada)}'
+                    # 2009-2010 vão para raw/yellow_legacy/ (sem LocationID) e quebram a bronze.
+                    - condition: ${int(text.replace_all(entrada.inicio, "-", "")) < 201101}
+                      raise: '${"período legado 2009-2010 ainda não habilitado na bronze: " + json.encode_to_string(entrada)}'
+              - validar_branch:
+                  switch:
+                    - condition: ${"branch" in entrada}
+                      steps:
+                        - conferir_branch:
+                            switch:
+                              - condition: ${not(text.match_regex(entrada.branch, "^[A-Za-z0-9._/-]+$"))}
+                                raise: '${"branch inválida: " + json.encode_to_string(entrada)}'
+                        - usar_branch:
+                            assign:
+                              - branch: ${entrada.branch}
+              - avisar_branch:
+                  switch:
+                    - condition: ${branch != "main"}
+                      steps:
+                        - registrar_branch:
+                            call: sys.log
+                            args:
+                              severity: WARNING
+                              json:
+                                mensagem: "compilando o Dataform fora da main"
+                                branch: ${branch}
               - modo_manual:
                   assign:
                     - modo: "manual"
-                    - data_inicio: ${entrada.inicio + "-01"}
-                    - data_fim: ${entrada.fim + "-01"}
-                    - ignorar_ausentes: "false"
-                    # O período vira INGESTAO_INICIO/FIM no job (exigir_publicados=True).
-                    - corpo_job:
-                        overrides:
-                          containerOverrides:
-                            - env:
-                                - name: INGESTAO_INICIO
-                                  value: ${entrada.inicio}
-                                - name: INGESTAO_FIM
-                                  value: ${entrada.fim}
+                    - mes_inicio: ${entrada.inicio}
+                    - mes_fim: ${entrada.fim}
           - condition: true
-            raise: '${"entrada inválida: use {} ou inicio e fim juntos (AAAA-MM); recebido " + json.encode_to_string(entrada)}'
-    - registrar_janela:
+            raise: '${"entrada inválida: use {} ou inicio e fim juntos (AAAA-MM), com branch opcional; recebido " + json.encode_to_string(entrada)}'
+    # Curto-circuito FinOps: nada publicado desde o watermark -> 0 s de container e 0 B no BigQuery.
+    - curto_circuito:
+        switch:
+          - condition: ${modo == "agendado" and map.get(novos, "quantidade") == 0}
+            steps:
+              - registrar_sem_meses_novos:
+                  call: sys.log
+                  args:
+                    severity: INFO
+                    json:
+                      mensagem: "sem_meses_novos"
+                      ultimo_mes: ${novos.ultimo_mes}
+              - encerrar_sem_meses_novos:
+                  return:
+                    modo: "agendado"
+                    status: "sem_meses_novos"
+                    ultimo_mes: ${novos.ultimo_mes}
+    - montar_execucao:
+        assign:
+          - data_inicio: ${mes_inicio + "-01"}
+          - data_fim: ${mes_fim + "-01"}
+          # Os dois modos passam o período exato: o job confere cada mês (exigir_publicados)
+          # e a bronze é estrita, porque o agendado só chega aqui com meses já publicados.
+          - ignorar_ausentes: "false"
+          - corpo_job:
+              overrides:
+                containerOverrides:
+                  - env:
+                      - name: INGESTAO_INICIO
+                        value: ${mes_inicio}
+                      - name: INGESTAO_FIM
+                        value: ${mes_fim}
+    - registrar_periodo:
         call: sys.log
         args:
           severity: INFO
           json:
-            mensagem: "janela resolvida"
+            mensagem: "período resolvido"
             modo: ${modo}
             data_inicio: ${data_inicio}
             data_fim: ${data_fim}
-            ignorar_ausentes: ${ignorar_ausentes}
+            branch: ${branch}
     # 2. Ingestão. Sem except: se o job falhar, o Workflow falha aqui e o Dataform não roda.
     #    skip_polling + executions.get: esperar pela operação exigiria run.operations.get no
     #    projeto; o run.viewer da sa-workflows está só no Job (e cobre as execuções dele).
@@ -101,7 +155,7 @@ main:
         args:
           execucao: ${operacao_job.metadata.name}
         result: execucao_job
-    # 3. Dataform: compila a main interna com a janela e roda bronze -> silver -> gold.
+    # 3. Dataform: compila a branch com o período e roda bronze -> silver -> gold.
     - compilar_dataform:
         try:
           call: http.post
@@ -110,7 +164,7 @@ main:
             auth:
               type: OAuth2
             body:
-              gitCommitish: "main"
+              gitCommitish: ${branch}
               codeCompilationConfig:
                 # Sempre o projeto do próprio Workflow, qualquer que seja o defaultProject
                 # do workflow_settings.yaml publicado na main do Dataform.
@@ -145,59 +199,324 @@ main:
         args:
           invocacao: ${api_dataform + invocacao.body.name}
         result: estado_dataform
+    # 4. Two-phase commit: o watermark só avança com o Dataform em SUCCEEDED (o aguardar_dataform
+    #    levanta erro em FAILED/CANCELLED, então uma falha nunca chega aqui). O manual não toca nele.
+    - avancar_watermark:
+        switch:
+          - condition: ${modo == "agendado"}
+            steps:
+              - gravar:
+                  call: gravar_watermark
+                  args:
+                    repositorio_url: ${api_dataform + repositorio}
+                    ultimo_mes: ${mes_fim}
     - concluir:
         return:
           modo: ${modo}
+          status: "processado"
           data_inicio: ${data_inicio}
           data_fim: ${data_fim}
-          ignorar_ausentes: ${ignorar_ausentes}
+          branch: ${branch}
           execucao_job: ${execucao_job.name}
           invocacao_dataform: ${invocacao.body.name}
           estado_dataform: ${estado_dataform}
 
-# Os 5 meses anteriores ao mês atual, em UTC: a mesma regra de ingestion/periodo.py
-# (janela_movel), que o job aplica com date.today() no Cloud Run (também UTC).
-# Risco aceito: uma execução {} iniciada segundos antes de 00:00 UTC do dia 1 pode ver um mês
-# diferente do job. O cron (segunda, 6h em São Paulo = 9h UTC) nunca cai nessa borda.
-janela_movel:
+# Meses novos e publicados desde o watermark: de ultimo_mes + 1 até o mês anterior ao atual
+# (UTC), no máximo 6 por execução (cota do BigQuery). Para no 1º mês ainda não publicado: a
+# TLC publica em ordem, então o lote é sempre contíguo. Devolve {quantidade, inicio, fim,
+# ultimo_mes}.
+meses_novos:
+  params: [repositorio_url]
   steps:
-    - mes_atual:
+    - ler:
+        call: ler_watermark
+        args:
+          repositorio_url: ${repositorio_url}
+        result: ultimo_mes
+    - indice_do_watermark:
+        call: indice_do_mes
+        args:
+          mes: ${ultimo_mes}
+        result: ultimo_indice
+    - limites:
         assign:
           - hoje: ${time.format(sys.now())}
           # Mês lido dígito a dígito: evita depender de int("08") com zero à esquerda.
-          - mes_hoje: ${int(text.substring(hoje, 5, 6)) * 10 + int(text.substring(hoje, 6, 7))}
-          - atual: ${int(text.substring(hoje, 0, 4)) * 12 + mes_hoje - 1}
-    - calcular_inicio:
-        call: primeiro_dia
+          - atual: ${int(text.substring(hoje, 0, 4)) * 12 + int(text.substring(hoje, 5, 6)) * 10 + int(text.substring(hoje, 6, 7)) - 1}
+          - primeiro: ${ultimo_indice + 1}
+          - limite: ${atual - 1}
+          - inicio: ""
+          - fim: ""
+          - quantidade: 0
+          - mes: ""
+          - publicado: false
+    - limitar_lote:
+        switch:
+          - condition: ${limite > ultimo_indice + 6}
+            assign:
+              - limite: ${ultimo_indice + 6}
+    # Laço com switch/next (o mesmo padrão do polling, já validado na GCP).
+    - preparar_varredura:
+        assign:
+          - indice: ${primeiro}
+    - proximo_candidato:
+        switch:
+          - condition: ${indice > limite}
+            next: devolver
+    - formatar:
+        call: mes_texto
         args:
-          indice: ${atual - 5}
-        result: inicio
-    - calcular_fim:
-        call: primeiro_dia
+          indice: ${indice}
+        result: mes
+    - conferir_na_tlc:
+        call: mes_publicado
         args:
-          indice: ${atual - 1}
-        result: fim
+          mes: ${mes}
+        result: publicado
+    - parar_no_ausente:
+        switch:
+          - condition: ${not(publicado)}
+            next: devolver
+    - primeiro_do_lote:
+        switch:
+          - condition: ${quantidade == 0}
+            assign:
+              - inicio: ${mes}
+    - incluir:
+        assign:
+          - fim: ${mes}
+          - quantidade: ${quantidade + 1}
+          - indice: ${indice + 1}
+        next: proximo_candidato
     - devolver:
         return:
+          quantidade: ${quantidade}
           inicio: ${inicio}
           fim: ${fim}
+          ultimo_mes: ${ultimo_mes}
 
-# Índice de mês (ano * 12 + mês - 1) -> "AAAA-MM-01", o valor da partição dt.
-primeiro_dia:
+# O mês está publicado na TLC? HEAD no parquet. 403/429/5xx e erro de conexão repetem com
+# backoff curto (o CloudFront responde 403 também por rate limit). Depois das tentativas:
+# 403/404 = ainda não publicado; qualquer outro erro (5xx, rede) falha o Workflow.
+mes_publicado:
+  params: [mes]
+  steps:
+    - consultar:
+        try:
+          call: http.request
+          args:
+            method: HEAD
+            url: ${"https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_" + mes + ".parquet"}
+            timeout: 30
+          result: resposta
+        retry:
+          predicate: ${repetir_head}
+          max_retries: 3
+          backoff:
+            initial_delay: 2
+            max_delay: 8
+            multiplier: 2
+        except:
+          as: erro
+          steps:
+            - classificar:
+                switch:
+                  - condition: ${map.get(erro, "code") == 403 or map.get(erro, "code") == 404}
+                    return: false
+            - falha_real:
+                raise: ${erro}
+    - publicado:
+        return: true
+
+repetir_head:
+  params: [erro]
+  steps:
+    - avaliar:
+        switch:
+          - condition: ${not("code" in erro)}
+            return: true
+          - condition: ${map.get(erro, "code") == 403 or map.get(erro, "code") == 429 or map.get(erro, "code") >= 500}
+            return: true
+    - nao_repetir:
+        return: false
+
+# Lê o watermark do workspace estado-scheduler (cria o workspace se ele não existir).
+# Sem watermark.json ainda: WATERMARK_INICIAL. A existência do arquivo é conferida listando o
+# diretório (resposta 200), sem depender do código de erro do readFile para arquivo ausente.
+# Estado volátil: um "discard changes" ou apagar o workspace volta o ponteiro ao inicial.
+ler_watermark:
+  params: [repositorio_url]
+  steps:
+    - preparar:
+        assign:
+          - workspace: ${repositorio_url + "/workspaces/estado-scheduler"}
+          - existe: true
+          - arquivo_existe: false
+          - origem: "inicial"
+          - ultimo_mes: ${sys.get_env("WATERMARK_INICIAL")}
+    - consultar_workspace:
+        try:
+          call: http.get
+          args:
+            url: ${workspace}
+            auth:
+              type: OAuth2
+          result: resposta_workspace
+        retry: ${http.default_retry}
+        except:
+          as: erro
+          steps:
+            - workspace_ausente:
+                switch:
+                  - condition: ${map.get(erro, "code") == 404}
+                    assign:
+                      - existe: false
+                  - condition: true
+                    raise: ${erro}
+    - criar_workspace:
+        switch:
+          - condition: ${not(existe)}
+            steps:
+              - criar:
+                  try:
+                    call: http.post
+                    args:
+                      url: ${repositorio_url + "/workspaces"}
+                      auth:
+                        type: OAuth2
+                      query:
+                        workspaceId: "estado-scheduler"
+                      body: {}
+                    result: criado
+                  retry: ${http.default_retry_non_idempotent}
+                  except:
+                    as: erro
+                    steps:
+                      # 409: outra execução criou o workspace ao mesmo tempo. Segue.
+                      - ja_existe:
+                          switch:
+                            - condition: ${map.get(erro, "code") != 409}
+                              raise: ${erro}
+    - listar_arquivos:
+        try:
+          call: http.get
+          args:
+            url: ${workspace + ":queryDirectoryContents"}
+            auth:
+              type: OAuth2
+          result: diretorio
+        retry: ${http.default_retry}
+    - procurar_arquivo:
+        assign:
+          # Workspace vazio: a API omite directoryEntries.
+          - entradas: ${map.get(diretorio.body, "directoryEntries")}
+          - posicao: 0
+    - diretorio_vazio:
+        switch:
+          - condition: ${entradas == null}
+            next: ler_arquivo
+    - proxima_entrada:
+        switch:
+          - condition: ${posicao >= len(entradas)}
+            next: ler_arquivo
+          - condition: ${map.get(entradas[posicao], "file") == "watermark.json"}
+            assign:
+              - arquivo_existe: true
+            next: ler_arquivo
+    - avancar_entrada:
+        assign:
+          - posicao: ${posicao + 1}
+        next: proxima_entrada
+    - ler_arquivo:
+        switch:
+          - condition: ${arquivo_existe}
+            steps:
+              - baixar:
+                  try:
+                    call: http.get
+                    args:
+                      url: ${workspace + ":readFile"}
+                      auth:
+                        type: OAuth2
+                      query:
+                        path: "watermark.json"
+                    result: arquivo
+                  retry: ${http.default_retry}
+              - decodificar:
+                  assign:
+                    - conteudo: ${json.decode(base64.decode(arquivo.body.fileContents))}
+                    - ultimo_mes: ${map.get(conteudo, "ultimo_mes")}
+                    - origem: "arquivo"
+    - validar_presenca:
+        switch:
+          - condition: ${ultimo_mes == null}
+            raise: '${"watermark ausente: watermark.json sem ultimo_mes e WATERMARK_INICIAL não definida (origem " + origem + ")"}'
+    - validar_formato:
+        switch:
+          - condition: ${not(text.match_regex(ultimo_mes, "^[0-9]{4}-(0[1-9]|1[0-2])$"))}
+            raise: '${"watermark inválido (use AAAA-MM), origem " + origem + ": " + json.encode_to_string(ultimo_mes)}'
+    - registrar_leitura:
+        call: sys.log
+        args:
+          severity: INFO
+          json:
+            mensagem: "watermark lido"
+            ultimo_mes: ${ultimo_mes}
+            origem: ${origem}
+    - devolver:
+        return: ${ultimo_mes}
+
+# Grava {"ultimo_mes": "AAAA-MM"} no watermark.json do workspace estado-scheduler.
+gravar_watermark:
+  params: [repositorio_url, ultimo_mes]
+  steps:
+    - montar:
+        assign:
+          - conteudo:
+              ultimo_mes: ${ultimo_mes}
+    - gravar:
+        try:
+          call: http.post
+          args:
+            url: ${repositorio_url + "/workspaces/estado-scheduler:writeFile"}
+            auth:
+              type: OAuth2
+            body:
+              path: "watermark.json"
+              contents: ${base64.encode(json.encode(conteudo))}
+          result: gravado
+        retry: ${http.default_retry}
+    - registrar:
+        call: sys.log
+        args:
+          severity: INFO
+          json:
+            mensagem: "watermark avançado"
+            ultimo_mes: ${ultimo_mes}
+
+# "AAAA-MM" -> índice de mês (ano * 12 + mês - 1).
+indice_do_mes:
+  params: [mes]
+  steps:
+    - calcular:
+        return: ${int(text.substring(mes, 0, 4)) * 12 + int(text.substring(mes, 5, 6)) * 10 + int(text.substring(mes, 6, 7)) - 1}
+
+# Índice de mês -> "AAAA-MM".
+mes_texto:
   params: [indice]
   steps:
     - separar:
         assign:
           - ano: ${indice // 12}
           - mes: ${indice % 12 + 1}
-          - mes_texto: ${string(mes)}
+          - mes_formatado: ${string(mes)}
     - completar_zero:
         switch:
           - condition: ${mes < 10}
             assign:
-              - mes_texto: ${"0" + mes_texto}
+              - mes_formatado: ${"0" + mes_formatado}
     - devolver:
-        return: ${string(ano) + "-" + mes_texto + "-01"}
+        return: ${string(ano) + "-" + mes_formatado}
 
 # Espera a execução do Cloud Run Job terminar e falha se ela não terminou com sucesso.
 aguardar_execucao_job:
