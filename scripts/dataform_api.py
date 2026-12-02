@@ -7,9 +7,10 @@ Manager). Este utilitário faz pela API REST o que se faria clicando no console:
     executar:    compilation result da main (com as vars) -> workflow invocation sob a
                  sa-dataform -> espera terminar
 
-Credencial: só o ADC (`gcloud auth application-default login --impersonate-service-account=...`),
-nunca chave JSON. Configuração por argumento ou variável de ambiente (GCP_PROJECT, GCP_REGION,
-DATAFORM_REPO, DATAFORM_SA).
+Credencial: o ADC (`gcloud auth application-default login --impersonate-service-account=...`)
+ou um token pronto em `DATAFORM_TOKEN` (`gcloud auth print-access-token`); nunca chave JSON.
+Configuração por argumento ou variável de ambiente (GCP_PROJECT, GCP_REGION, DATAFORM_REPO,
+DATAFORM_SA).
 
 Uso:
     uv run python -m scripts.dataform_api sincronizar
@@ -159,15 +160,26 @@ def _conferir(resposta: httpx.Response) -> httpx.Response:
 
 
 def cliente_autenticado(base_url: str = API) -> httpx.Client:
-    """Cliente HTTP com o token do ADC (impersonation local; metadata server na GCP)."""
-    import google.auth
-    import google.auth.transport.requests
+    """Cliente HTTP autenticado.
 
-    credenciais, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
-    credenciais.refresh(google.auth.transport.requests.Request())
+    - `DATAFORM_TOKEN` definida: usa esse token Bearer pronto (ex.: a saída de
+      `gcloud auth print-access-token`), para contas em que o ADC não está configurado.
+      O token vale cerca de 1 h e não é renovado aqui.
+    - Senão: o ADC (impersonation local; metadata server na GCP).
+    """
+    token = os.environ.get("DATAFORM_TOKEN", "").strip()
+    if not token:
+        import google.auth
+        import google.auth.transport.requests
+
+        credenciais, _ = google.auth.default(
+            scopes=["https://www.googleapis.com/auth/cloud-platform"]
+        )
+        credenciais.refresh(google.auth.transport.requests.Request())
+        token = credenciais.token
     return httpx.Client(
         base_url=base_url,
-        headers={"Authorization": f"Bearer {credenciais.token}"},
+        headers={"Authorization": f"Bearer {token}"},
         timeout=httpx.Timeout(60.0, connect=10.0),
     )
 

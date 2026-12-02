@@ -6,7 +6,7 @@ import json
 import httpx
 import pytest
 
-from scripts.dataform_api import Dataform, ErroDataform, arquivos_locais
+from scripts.dataform_api import Dataform, ErroDataform, arquivos_locais, cliente_autenticado
 
 REPO = "projects/p/locations/us-central1/repositories/r"
 WS = f"{REPO}/workspaces/sincronizacao-local"
@@ -192,3 +192,37 @@ def test_execucao_com_falha_aponta_as_acoes_que_falharam():
 
     with pytest.raises(ErroDataform, match="yellow_viagens: boom"):
         api.cliente().executar({}, service_account="sa@p")
+
+
+def test_token_pronto_em_dataform_token_dispensa_o_adc(monkeypatch):
+    """Protege contra exigir ADC numa conta onde só o `gcloud auth print-access-token` funciona."""
+    import google.auth
+
+    def adc_proibido(**_):
+        raise AssertionError("não deveria consultar o ADC")
+
+    monkeypatch.setattr(google.auth, "default", adc_proibido)
+    monkeypatch.setenv(
+        "DATAFORM_TOKEN", "  token-do-gcloud" + chr(10)
+    )  # saída do gcloud tem quebra
+
+    with cliente_autenticado("https://exemplo.test/") as http:
+        assert http.headers["Authorization"] == "Bearer token-do-gcloud"
+        assert str(http.base_url) == "https://exemplo.test/"
+
+
+def test_sem_dataform_token_usa_o_adc(monkeypatch):
+    """Protege contra o fallback para o ADC sumir (impersonation local e metadata server)."""
+    import google.auth
+
+    class Credenciais:
+        token = None
+
+        def refresh(self, _request):
+            self.token = "token-do-adc"
+
+    monkeypatch.delenv("DATAFORM_TOKEN", raising=False)
+    monkeypatch.setattr(google.auth, "default", lambda **_: (Credenciais(), "projeto"))
+
+    with cliente_autenticado() as http:
+        assert http.headers["Authorization"] == "Bearer token-do-adc"
