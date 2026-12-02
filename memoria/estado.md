@@ -1,7 +1,7 @@
 # Estado
 
-- **Atualizado em:** 2026-12-01, branch `feat/ingestao-local` (**PR ainda não aberto**).
-- **Fase atual:** etapa 4. **Passos 3, 4 (2022 no GCS), 5 (Cloud Run Job implantado), 6 (`LOAD DATA` 2022 no BigQuery) e casca do Dataform (repositório + `sa-dataform` + `smoke_2022_01` na `main` interna) concluídos** pelo usuário. Próximo: fechar PR da ingestão → **passo 7 (gabarito DuckDB local de 2022-01)** → **passo 8 e 9 (Dataform `silver`/`gold` + Stored Procedure mensal na `bronze`)** (`docs/roadmap.md`).
+- **Atualizado em:** 2026-12-01, branch `feat/gabarito-duckdb` (pronta para commit e PR).
+- **Fase atual:** etapa 4. **Passos 0 a 7 concluídos** (PR #5 da ingestão mergeado; gabarito DuckDB de `2022-01` pronto com 30 testes verdes). **Prazo alvo do usuário: quinta-feira às 13h.** Próximo: commitar/mergear `feat/gabarito-duckdb` → **unificar Passos 8 + 9 numa única entrega definitiva do Dataform** (`bronze` já com Stored Procedure dinâmica multi-era + `silver` deduplicada + `gold` + assertions).
 
 ## Mudança de plano (decisão do usuário, 2026-12-01)
 - **O Cloud Run Job só ingere.** O parquet vai para o bucket byte a byte como a TLC publica (o layout `raw/yellow/dt=AAAA-MM-01/` não mudou). `ingestion/contrato.py` e o `pyarrow` saíram (o pyarrow pode voltar no futuro, se o usuário pedir).
@@ -19,6 +19,36 @@
 - `sql/bronze_yellow_2022.sql` (`LOAD DATA OVERWRITE bronze.yellow_viagens PARTITION BY dt ... WITH PARTITION COLUMNS (dt DATE)`, com o bucket como placeholder `{{GCS_BUCKET}}`). A **sintaxe não foi conferida na doc** (WebFetch bloqueado nesta sessão): o `--dry_run` do passo 6 valida. Fallback: `bq load --source_format=PARQUET --hive_partitioning_mode=CUSTOM`.
 - Docs alinhados: `arquitetura.md` (seções 1, 4, 5, 6 e custo), `CLAUDE.md`, as rules `ingestion.md` e `bigquery-dataform.md`, `iam.md` (só o texto), `dataset.md` e `roadmap.md`.
 - Revisão (agente genérico com as instruções do `code-reviewer`; o subagente do projeto não estava registrado na extensão do VS Code): sem crítico. Corrigidos: falha de HEAD na janela móvel não trava mais os outros meses, log separando `nao_publicados` e `nao_conferidos`, teste do ramo 5xx e as zonas na janela móvel.
+
+## Passo 7: gabarito DuckDB (2026-12-01, branch `feat/gabarito-duckdb`, sem commit)
+- `tests/gabarito/desafio.sql` (Q1–Q9, decisões de desempate comentadas), `gabarito.py` (separa por `-- Qn` e executa), `gerar_esperado.py` (CLI) e `esperado_2022_01.json` (gerado com `SET threads = 1`: duas gerações idênticas). 8 testes sintéticos em `tests/test_gabarito.py`.
+- Dados reais em `dados/` (ignorado), baixados com a própria ingestão (`--destino local`). Para regenerar: `uv run python -m tests.gabarito.gerar_esperado --parquet dados/raw/yellow/dt=2022-01-01/yellow_tripdata_2022-01.parquet --zonas dados/raw/misc/taxi_zone_lookup.csv`.
+- Armadilha: o DuckDB lê `dt=2022-01-01/` do caminho como partição hive e cria uma 20ª coluna `dt`. O gerador usa `hive_partitioning = false`. **No BigQuery, a `bronze` tem `dt` de propósito**: a Q1 do passo 8 deve listar as colunas sem a `dt`.
+- Q6 agrupa por `LocationID`, porque os IDs 103–105 têm o mesmo nome de zona.
+- **Decisões fechadas pelo usuário para EDA + Passo 8+9 (Dataform):**
+  - **Medallion estrito (zero pulo `bronze → gold`):** `bronze.taxi_zone_lookup` → `silver.dim_zonas` (265 linhas com fallback); contagem pré/pós-dedup da Q5 fica em `silver.auditoria_deduplicacao`. A `gold` lê exclusivamente a `silver`.
+  - **Deduplicação física + Tabela de Quarentena na `silver`:** após deduplicação da Q5 (`QUALIFY ROW_NUMBER() ... = 1` pelo maior `total_amount`, sem flag de duplicata), corridas aprovadas vão para `silver.yellow_viagens` e rejeitadas vão para `silver.yellow_viagens_quarentena` (com `motivos_quarentena` em `ARRAY<STRING>`). Catálogo proposto de **12 regras** (6 obrigatórias Q4 + 6 extras justificadas), a serem medidas na EDA local antes da confirmação final do usuário.
+  - **Looker Studio em 2 relatórios separados:** Relatório 1 (Negócio — 3 páginas: Executiva, Padrões Temporais/Mobilidade, Geografia/Aeroportos) e Relatório 2 (Governança/Qualidade — 1 página sobre `gold.qualidade_mensal` + quarentena por `VendorID`).
+  - **EDA local 2011–2026 concluída e aprovada (`docs/dashboard-spec.md`, 2026-12-01):** D1–D5 fechadas (11 regras de quarentena: 1–7 e 9–12; regra 8 `fare_invalido` só como contador em `gold.qualidade_mensal`; Q5 pura; VendorID 4/5 = `"Outro"`; percentuais 0–100; colunas aditivas obrigatórias na `gold`; filtro global = período e `borough`/`classe_trajeto` locais na Página 3). Próximo passo: mergear `feat/gabarito-duckdb` + `docs/eda-dashboard-spec` na `main` e abrir branch `feat/dataform-medallion` para executar os Passos 8 + 9 unificados.
+  - **Partição pelo mês de referência do arquivo (`dt`):** confirmado pelos outliers reais de `2022-01` (`2008-12-31` e `2022-05-18` na Q1). `bronze` e `silver` particionam por `dt` (mês da extração/arquivo) e a `silver` clusteriza por `data_embarque, pulocationid`.
+  - **Zero retrabalho (Passos 8 e 9 unificados):** implementar direto a *Stored Procedure* dinâmica na `bronze` (`LOAD DATA OVERWRITE` mensal em staging + `INFORMATION_SCHEMA.COLUMNS` + `SAFE_CAST`) junto com `silver` (+ quarentena), `gold` e `assertions`.
+  - **Pós-MVP (sem lock-in):** `cloudbuild.yaml` + GitHub Actions, shapefile (`taxi_zones.zip` via join em `silver.dim_zonas`) e legado `2009–2010` (`raw/yellow_legacy/` via procedure dedicada inserindo na mesma `bronze.yellow_viagens`) ficam como evolução pós-entrega.
+  - **Comparação com o BigQuery:** igualdade exata em contagens e textos, e tolerância relativa (`pytest.approx(rel=1e-9)`) em somas e médias de FLOAT64. O percentual da Q8 fica na escala 0–100.
+  - Verificado: 2022-01 não tem fração de segundo nos timestamps, então `epoch` (DuckDB) e `TIMESTAMP_DIFF` (BigQuery) dão a mesma duração.
+
+## EDA dos meses-sentinela (2026-12-01, branch `docs/eda-dashboard-spec`, sem commit)
+- Branch criada **a partir da `feat/gabarito-duckdb`** (o PR do gabarito ainda não estava na `main`). Depois do merge dele, o PR desta mostra só os commits da EDA.
+- Dados em `dados/` (fora do Git): 2011-01, 2015-06, 2019-06, 2022-01, 2023-02, 2025-01 e 2026-09 (último publicado; 2026-10 ainda dá 403). O script da EDA ficou no scratchpad da sessão (temporário); a reprodução está no anexo do `docs/dashboard-spec.md`.
+- Conferência: em 2022-01, as 6 regras da Q4 antes da deduplicação batem exatamente com o gabarito (89.926), e a deduplicação dá 2.452.562.
+- **`docs/dashboard-spec.md`** tem os achados, as 12 regras com os números reais, o contrato da `silver` (4 tabelas) e da `gold` (5 tabelas) e os 2 relatórios do Looker Studio.
+- **Decisões pendentes do usuário (D1–D5 da seção 6 da spec):**
+  - D1: aprovar as 12 regras.
+  - D2: desempate da deduplicação no reenvio CMT/Flex Fare de 2026-09. Recomendação: manter a Q5 pura.
+  - D3: `fare <= 0` com `total > 0` (Flex Fare do Curb em 2025-01, 2,7%). Recomendação: aprovar e só contar.
+  - D4: VendorID 4 e 5 como "Outro".
+  - D5: percentual na escala 0–100.
+- Achados-chave: Flex Fare (`payment_type 0`) chega a 31% em 2026-09, com `passenger_count`/`RatecodeID` nulos. Helix (7) é 100% rejeitada (duração 0), e Myle (6) também (PU 265). CBD é cobrado em 65,6% → 75,6% das corridas, a US$ 0,75.
+- Máquina com cerca de 6 GB de RAM: o `QUALIFY ROW_NUMBER()` do DuckDB estoura em meses de 13 M de linhas. Use `arg_max(rowid, total_amount)`, equivalente e conferido.
 
 ## Próximo passo (baseline 2022; cada comando GCP pede autorização)
 1. Commitar esta mudança (skill `commitar`) e abrir o PR de `feat/ingestao-local`. O CI precisa de `pass` explícito.
