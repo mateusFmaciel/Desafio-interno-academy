@@ -4,7 +4,7 @@ config {
   name: "yellow_viagens",
   hasOutput: true,
   tags: ["bronze"],
-  description: "Corridas brutas no contrato de 21 colunas, particionadas por dt (mês do arquivo). Carregadas mês a mês pela procedure carregar_yellow_viagens, no mesmo dataset."
+  description: "Corridas brutas no contrato de 21 colunas (11 críticas + 10 opcionais), particionadas por dt (mês do arquivo). Carregadas mês a mês pela procedure carregar_yellow_viagens, no mesmo dataset; o schema drift de cada mês fica em auditoria_schema_drift."
 }
 
 js {
@@ -33,10 +33,26 @@ ALTER TABLE ${self()}
 
 ---
 
+-- Log do schema drift por mês: ERRO_COLUNA_CRITICA (a carga parou) ou AVISO_COLUNA_EXTRA
+-- (coluna nova da TLC, fora do contrato; a carga seguiu). Rodar o mês de novo com o mesmo
+-- drift não duplica a linha: fica a primeira detecção (detectado_em).
+CREATE TABLE IF NOT EXISTS `${dataset}.auditoria_schema_drift` (
+  dt DATE,
+  status STRING,
+  colunas_faltantes STRING,
+  colunas_extras STRING,
+  detectado_em TIMESTAMP
+)
+PARTITION BY dt
+OPTIONS (description = 'Schema drift detectado pela procedure carregar_yellow_viagens, por mês (dt).')
+
+---
+
 ${procedimentoCarga({
   procedure: `${dataset}.carregar_yellow_viagens`,
   alvo: `${dataset}.yellow_viagens`,
   dataset: dataset,
+  auditoria: `${dataset}.auditoria_schema_drift`,
 })}
 
 ---

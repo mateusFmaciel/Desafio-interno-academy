@@ -3,6 +3,11 @@
 // Assim a variação de tipos entre eras (INT32 x INT64, DOUBLE x INT64, Airport_fee x
 // airport_fee, colunas novas) fica resolvida no BigQuery, um mês por vez.
 //
+// Schema drift (contrato híbrido, includes/contrato.js), registrado em auditoria_schema_drift:
+// - falta coluna CRÍTICA: ERRO_COLUNA_CRITICA e a carga para (RAISE);
+// - vem coluna fora do contrato: AVISO_COLUNA_EXTRA e a carga segue com as 21 conhecidas;
+// - falta coluna OPCIONAL: normal entre eras, vira NULL sem registro.
+//
 // ignorar_ausentes (janela móvel agendada): um mês que a TLC ainda não publicou não está no
 // GCS, e o LOAD DATA falha com "Not found". Com a flag, a procedure pula esse mês; sem ela
 // (backfill manual), a falha é estrita. Assim o Workflow não precisa ler o bucket (IAM).
@@ -11,17 +16,20 @@
 // carregar (senão um bucket vazio passaria como "nada publicado").
 const { contratoComoArray } = require("./contrato");
 
-function procedimentoCarga({ procedure, alvo, dataset }) {
-  // `alvo` e `dataset` chegam sem crases: `projeto.dataset[.tabela]`.
+function procedimentoCarga({ procedure, alvo, dataset, auditoria }) {
+  // `alvo`, `dataset` e `auditoria` chegam sem crases: `projeto.dataset[.tabela]`.
   const tabelaAlvo = alvo.split(".").pop();
   return `
 CREATE OR REPLACE PROCEDURE \`${procedure}\`(data_inicio DATE, data_fim DATE, gcs_bucket STRING, ignorar_ausentes BOOL)
-OPTIONS (description = 'Carrega na bronze cada mês de [data_inicio, data_fim] (1º dia do mês), com o contrato de 21 colunas. Com ignorar_ausentes, pula o mês cujo arquivo não está no GCS.')
+OPTIONS (description = 'Carrega na bronze cada mês de [data_inicio, data_fim] (1º dia do mês), com o contrato de 21 colunas (11 críticas, 10 opcionais). Com ignorar_ausentes, pula o mês cujo arquivo não está no GCS.')
 BEGIN
   DECLARE mes DATE DEFAULT DATE_TRUNC(data_inicio, MONTH);
   DECLARE colunas_alvo STRING;
   DECLARE selecao STRING;
-  DECLARE fora_do_contrato STRING;
+  DECLARE contrato ARRAY<STRUCT<ordem INT64, nome STRING, critica BOOL>> DEFAULT ${contratoComoArray()};
+  DECLARE colunas ARRAY<STRUCT<tabela STRING, nome STRING, chave STRING, tipo STRING>>;
+  DECLARE criticas_faltantes STRING;
+  DECLARE colunas_extras STRING;
   -- Uma staging por mês (_stg_yellow_AAAAMM): execuções que se sobrepõem (backfill e
   -- agendada) não leem a staging uma da outra.
   DECLARE tabela_staging STRING;
@@ -61,33 +69,72 @@ BEGIN
     END IF;
     IF carregado THEN
       SET meses_carregados = meses_carregados + 1;
-      -- 2. Coluna nova da TLC (fora do contrato) faz a carga falhar, em vez de sumir em silêncio.
-      SET fora_do_contrato = (
-        SELECT STRING_AGG(s.column_name, ', ')
-        FROM \`${dataset}.INFORMATION_SCHEMA.COLUMNS\` AS s
-        WHERE s.table_name = tabela_staging
-          AND LOWER(s.column_name) NOT IN (SELECT LOWER(c.nome) FROM UNNEST(${contratoComoArray()}) AS c)
+      -- 2. Uma única leitura do INFORMATION_SCHEMA (staging do mês + tabela alvo); o resto
+      --    do cruzamento com o contrato é feito sobre o array em memória.
+      SET colunas = ARRAY(
+        SELECT AS STRUCT table_name AS tabela, column_name AS nome, LOWER(column_name) AS chave, data_type AS tipo
+        FROM \`${dataset}.INFORMATION_SCHEMA.COLUMNS\`
+        WHERE table_name IN (tabela_staging, '${tabelaAlvo}')
       );
-      IF fora_do_contrato IS NOT NULL THEN
-        RAISE USING MESSAGE = FORMAT('Colunas fora do contrato em %t: %s', mes, fora_do_contrato);
+      -- Sem nenhuma coluna da staging no INFORMATION_SCHEMA, todas as críticas pareceriam
+      -- ausentes: para com um erro próprio, sem registrar drift falso.
+      IF NOT EXISTS (SELECT 1 FROM UNNEST(colunas) AS s WHERE s.tabela = tabela_staging) THEN
+        RAISE USING MESSAGE = FORMAT('Staging %s sem colunas no INFORMATION_SCHEMA (mês %t)', tabela_staging, mes);
       END IF;
-
-      -- 3. Para cada coluna canônica: o nome dela no arquivo (se existir) e o tipo da coluna
-      --    de destino. Coluna ausente na era vira NULL.
-      SET (colunas_alvo, selecao) = (
+      SET (criticas_faltantes, colunas_extras, colunas_alvo, selecao) = (
         SELECT AS STRUCT
-          STRING_AGG(FORMAT('\`%s\`', a.column_name), ', ' ORDER BY c.ordem),
-          STRING_AGG(
-            IF(s.column_name IS NULL,
-               FORMAT('CAST(NULL AS %s)', a.data_type),
-               FORMAT('SAFE_CAST(\`%s\` AS %s)', s.column_name, a.data_type)),
-            ', ' ORDER BY c.ordem)
-        FROM UNNEST(${contratoComoArray()}) AS c
-        JOIN \`${dataset}.INFORMATION_SCHEMA.COLUMNS\` AS a
-          ON a.table_name = '${tabelaAlvo}' AND LOWER(a.column_name) = LOWER(c.nome)
-        LEFT JOIN \`${dataset}.INFORMATION_SCHEMA.COLUMNS\` AS s
-          ON s.table_name = tabela_staging AND LOWER(s.column_name) = LOWER(c.nome)
+          -- Crítica do contrato que o arquivo não trouxe.
+          (SELECT STRING_AGG(c.nome, ', ' ORDER BY c.ordem)
+           FROM UNNEST(contrato) AS c
+           WHERE c.critica
+             AND LOWER(c.nome) NOT IN (SELECT s.chave FROM UNNEST(colunas) AS s WHERE s.tabela = tabela_staging)),
+          -- Coluna do arquivo que o contrato não conhece.
+          (SELECT STRING_AGG(s.nome, ', ' ORDER BY s.nome)
+           FROM UNNEST(colunas) AS s
+           WHERE s.tabela = tabela_staging
+             AND s.chave NOT IN (SELECT LOWER(c.nome) FROM UNNEST(contrato) AS c)),
+          -- 3. Para cada coluna canônica: o nome dela no arquivo (se existir) e o tipo da
+          --    coluna de destino. Opcional ausente na era vira NULL.
+          (SELECT STRING_AGG(FORMAT('\`%s\`', a.nome), ', ' ORDER BY c.ordem)
+           FROM UNNEST(contrato) AS c
+           JOIN UNNEST(colunas) AS a ON a.tabela = '${tabelaAlvo}' AND a.chave = LOWER(c.nome)),
+          (SELECT STRING_AGG(
+             IF(s.nome IS NULL,
+                FORMAT('CAST(NULL AS %s)', a.tipo),
+                FORMAT('SAFE_CAST(\`%s\` AS %s)', s.nome, a.tipo)),
+             ', ' ORDER BY c.ordem)
+           FROM UNNEST(contrato) AS c
+           JOIN UNNEST(colunas) AS a ON a.tabela = '${tabelaAlvo}' AND a.chave = LOWER(c.nome)
+           LEFT JOIN UNNEST(colunas) AS s ON s.tabela = tabela_staging AND s.chave = LOWER(c.nome))
       );
+
+      -- Crítica ausente: registra (fora de transação, então persiste) e para. Nada é gravado
+      -- na bronze, a silver e a gold não rodam e o Workflow não avança o watermark.
+      IF criticas_faltantes IS NOT NULL THEN
+        INSERT INTO \`${auditoria}\` (dt, status, colunas_faltantes, colunas_extras, detectado_em)
+        SELECT mes, 'ERRO_COLUNA_CRITICA', criticas_faltantes, colunas_extras, CURRENT_TIMESTAMP()
+        FROM UNNEST([1])
+        WHERE NOT EXISTS (
+          SELECT 1 FROM \`${auditoria}\` AS a
+          WHERE a.dt = mes AND a.status = 'ERRO_COLUNA_CRITICA'
+            AND a.colunas_faltantes IS NOT DISTINCT FROM criticas_faltantes
+            AND a.colunas_extras IS NOT DISTINCT FROM colunas_extras
+        );
+        RAISE USING MESSAGE = FORMAT('Colunas críticas ausentes em %t: %s (ver ${auditoria})', mes, criticas_faltantes);
+      END IF;
+      -- Coluna nova da TLC: registra o aviso e segue; a bronze grava só as 21 do contrato.
+      -- O valor da coluna nova continua no parquet do GCS, que é a cópia fiel.
+      IF colunas_extras IS NOT NULL THEN
+        INSERT INTO \`${auditoria}\` (dt, status, colunas_faltantes, colunas_extras, detectado_em)
+        SELECT mes, 'AVISO_COLUNA_EXTRA', CAST(NULL AS STRING), colunas_extras, CURRENT_TIMESTAMP()
+        FROM UNNEST([1])
+        WHERE NOT EXISTS (
+          SELECT 1 FROM \`${auditoria}\` AS a
+          WHERE a.dt = mes AND a.status = 'AVISO_COLUNA_EXTRA'
+            AND a.colunas_faltantes IS NOT DISTINCT FROM CAST(NULL AS STRING)
+            AND a.colunas_extras IS NOT DISTINCT FROM colunas_extras
+        );
+      END IF;
 
       -- 4. Troca da partição dt: rodar o mesmo mês de novo não duplica nada.
       BEGIN TRANSACTION;
