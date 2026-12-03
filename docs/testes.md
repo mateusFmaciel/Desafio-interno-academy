@@ -93,6 +93,23 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 | `test_scripts_de_deploy_nao_fixam_projeto_nem_usam_chave` | `tests/test_orquestracao.py` | O deploy apontar para o projeto errado, usar chave JSON, esquecer o `WATERMARK_INICIAL` ou aceitá-lo fora do formato AAAA-MM |
 | `test_ignorar_ausentes_e_falso_por_padrao` | `tests/test_orquestracao.py` | Um backfill manual (sem a var) pular um mês ausente em vez de falhar |
 | `test_procedure_da_bronze_so_pula_arquivo_inexistente_com_a_flag` | `tests/test_orquestracao.py` | A `bronze` tratar qualquer erro de carga (permissão, schema) como "mês ausente" |
+| `test_contrato_separa_11_criticas_de_10_opcionais` | `tests/test_dataform_v2.py` | Uma coluna da `gold` virar opcional (sumir em silêncio) ou uma coluna de era virar crítica (travar a carga) |
+| `test_procedure_le_o_information_schema_uma_vez_por_mes` | `tests/test_dataform_v2.py` | Consultar o `INFORMATION_SCHEMA` mais de uma vez por mês (cada consulta cobra no mínimo 10 MB) |
+| `test_critica_ausente_registra_a_auditoria_e_para_antes_de_gravar_a_bronze` | `tests/test_dataform_v2.py` | Gravar na `bronze` um mês sem coluna crítica, ou parar sem deixar registro em `auditoria_schema_drift` |
+| `test_coluna_extra_registra_aviso_e_a_carga_segue` | `tests/test_dataform_v2.py` | Uma coluna nova da TLC voltar a travar o pipeline inteiro |
+| `test_opcional_ausente_vira_null_na_bronze` | `tests/test_dataform_v2.py` | A carga falhar num mês de era antiga, sem as colunas novas |
+| `test_tabela_de_auditoria_do_schema_drift` | `tests/test_dataform_v2.py` | Mudar o schema de `auditoria_schema_drift` que a governança lê |
+| `test_silver_tipa_so_as_criticas_e_o_cbd` | `tests/test_dataform_v2.py` | A `silver` voltar a ler as 9 colunas que a `gold` não usa |
+| `test_so_a_staging_le_a_bronze` | `tests/test_dataform_v2.py` | A `silver` voltar a ler a `bronze` três vezes por execução |
+| `test_tabelas_da_silver_leem_a_staging_na_janela` | `tests/test_dataform_v2.py` | Apagar a janela da `silver` com a staging expirada ou de outra janela (a trava vem antes do `DELETE`), ou inserir a staging sem filtrar a janela |
+| `test_staging_expira_em_uma_hora` | `tests/test_dataform_v2.py` | A staging da `silver` ficar para sempre no BigQuery, cobrando armazenamento |
+| `test_desempate_da_q5_sem_hash_e_cobrindo_todas_as_colunas_nao_chave` | `tests/test_dataform_v2.py` | A deduplicação escolher linhas diferentes a cada execução |
+| `test_migracao_remove_da_silver_as_9_colunas_fora_da_gold` | `tests/test_dataform_v2.py` | O `INSERT` incremental falhar numa `silver` criada com o schema antigo (24 colunas) |
+| `test_gold_sem_assertions_built_in` | `tests/test_dataform_v2.py` | Voltar a assertion built-in, que varre a tabela inteira da `gold` |
+| `test_cada_tabela_da_gold_tem_assertion_filtrada_pela_janela` | `tests/test_dataform_v2.py` | Uma tabela da `gold` ficar sem as regras de chave, não nulos e condições |
+| `test_assertion_da_gold_le_so_a_janela` | `tests/test_dataform_v2.py` | A assertion da `gold` ler partições fora da janela |
+| `test_somas_da_gold_nunca_ficam_nulas` | `tests/test_dataform_v2.py` | Soma `NULL` na `gold` antes de 2025 (`cbd_congestion_fee` nulo) |
+| `test_metricas_compartilhadas_da_gold_nunca_ficam_nulas` | `tests/test_dataform_v2.py` | Soma `NULL` nas métricas que `kpi_diario`, `pagamentos_mensal`, `perfil_horario` e `zonas_mensal` compartilham (`metricasCorridas`) |
 
 ## Regras
 - Todo teste tem uma docstring de uma linha no formato "Protege contra …".

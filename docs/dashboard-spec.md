@@ -143,10 +143,10 @@ Todas as tabelas de corridas são particionadas por **`dt`** (o mês do arquivo)
   - `zonas_mensal` ganha `classe_trajeto` ('Aeroporto' se o embarque ou o desembarque é aeroporto) no grão, para o filtro local da Página 3.
   - `qualidade_mensal` traz `qtd_invalidas_q4` (as 6 regras do enunciado), uma coluna `qtd_falha_<regra>` por regra e `min_embarque`/`max_embarque` (Q1).
   - Nenhuma tabela guarda média ou %: tudo é razão de somas no Looker Studio (as fórmulas estão na descrição das colunas).
-  - **Assertions:** as built-in de cada tabela, mais `gold_reconciliacao`, que confere, por `dt`, se as 5 tabelas contam as mesmas corridas.
+  - **Assertions:** uma `gold_<tabela>_regras` por tabela (chave única, não nulos e condições por linha, só na janela `dt`; na V2 substituíram as built-in, que varriam a tabela inteira), mais `gold_reconciliacao`, que confere, por `dt`, se as 5 tabelas contam as mesmas corridas.
 - **Q1–Q6 pedem "todas as corridas".** Na `gold`, isso vira aprovadas + quarentena, depois da deduplicação: a deduplicação física foi decisão sua. Por isso a `gold` reconcilia com o DuckDB aplicado à **base deduplicada**. Em 2022-01, isso dá 2.452.562 corridas e 78.559 rejeitadas pela Q4, contra 2.463.931 e 89.926 no gabarito bruto. A segunda referência (`tests/gabarito/esperado_2022_01_dedup.json`) roda o mesmo `desafio.sql`: Q1–Q5 sobre a base deduplicada, e Q6–Q9 sobre a deduplicada **e aprovada pelas 11 regras**, porque a `gold` lê só as aprovadas. A conferência é `scripts/conferir_gold.py`.
 - **Assertions:**
-  - **`gold`:** as built-in, com `dependOnDependencyAssertions: true`.
+  - **`gold`:** `gold_<tabela>_regras` filtradas pela janela `dt` (as mesmas regras das antigas built-in), com `dependOnDependencyAssertions: true`.
   - **`silver`:** assertions customizadas, sempre filtrando `dt`. Elas cobrem:
     - o invariante da seção 2;
     - unicidade da chave da Q5 em `yellow_viagens`;
