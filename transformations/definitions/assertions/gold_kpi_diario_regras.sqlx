@@ -1,0 +1,26 @@
+config {
+  type: "assertion",
+  name: "gold_kpi_diario_regras",
+  tags: ["gold"],
+  description: "Regras de kpi_diario (chave única, colunas não nulas e condições por linha), só nos meses da janela. Substitui as assertions built-in, que varriam a tabela inteira. Devolve uma linha por violação."
+}
+
+js {
+  const { filtroJanela } = require("includes/silver");
+  const { regrasDaJanela } = require("includes/gold");
+  const vars = dataform.projectConfig.vars;
+}
+
+${regrasDaJanela({
+  tabela: ref("mateus_gold", "kpi_diario"),
+  janela: filtroJanela("dt", vars.data_inicio, vars.data_fim),
+  chave: ["dt", "data_embarque"],
+  naoNulas: ["dt", "qtd_corridas", "qtd_corridas_todas"],
+  condicoes: [
+    "qtd_corridas BETWEEN 0 AND qtd_corridas_todas",
+    "qtd_corridas_cartao <= qtd_corridas",
+    "qtd_flex_fare + qtd_corridas_cartao <= qtd_corridas",
+    "qtd_aeroporto + qtd_urbano = qtd_corridas",
+    "qtd_corridas = 0 OR data_embarque IS NOT NULL"
+  ]
+})}

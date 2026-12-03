@@ -13,16 +13,6 @@ config {
     dia_semana: "1 = domingo ... 7 = sábado (DAYOFWEEK do BigQuery).",
     nome_dia_semana: "Nome do dia da semana em português.",
     soma_trip_distance: "Velocidade média (mph) = soma_trip_distance / (soma_duracao_min / 60)."
-  },
-  assertions: {
-    uniqueKey: ["dt", "data_embarque", "hora_embarque"],
-    nonNull: ["dt", "data_embarque", "hora_embarque", "dia_semana", "nome_dia_semana"],
-    rowConditions: [
-      "hora_embarque BETWEEN 0 AND 23",
-      "dia_semana BETWEEN 1 AND 7",
-      "qtd_corridas > 0",
-      "data_embarque BETWEEN DATE_SUB(dt, INTERVAL 1 DAY) AND DATE_ADD(LAST_DAY(dt), INTERVAL 1 DAY)"
-    ]
   }
 }
 

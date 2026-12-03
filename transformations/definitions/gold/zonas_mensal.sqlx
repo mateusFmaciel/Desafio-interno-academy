@@ -13,17 +13,6 @@ config {
     location_id: "LocationID da TLC (1 a 263 nas aprovadas).",
     classe_trajeto: "'Aeroporto' se o embarque ou o desembarque é aeroporto (dim_zonas.eh_aeroporto); senão 'Urbano'.",
     eh_aeroporto: "A própria zona é aeroporto (JFK 132, LaGuardia 138, EWR 1)."
-  },
-  assertions: {
-    uniqueKey: ["dt", "papel", "location_id", "classe_trajeto"],
-    nonNull: ["dt", "papel", "location_id", "classe_trajeto", "borough", "zona", "eh_aeroporto"],
-    rowConditions: [
-      "papel IN ('embarque', 'desembarque')",
-      "classe_trajeto IN ('Aeroporto', 'Urbano')",
-      "location_id BETWEEN 1 AND 263",
-      "qtd_corridas > 0",
-      "NOT eh_aeroporto OR classe_trajeto = 'Aeroporto'"
-    ]
   }
 }
 

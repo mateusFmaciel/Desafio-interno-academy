@@ -73,7 +73,36 @@ function corridasDaSilver({ aprovadas, quarentena, janela, colunas }) {
   SELECT FALSE AS aprovada, ${lista} FROM ${quarentena} WHERE ${janela}`;
 }
 
+// Assertion de uma tabela da gold, só na janela (dt). Faz o mesmo que as built-in do Dataform
+// (uniqueKey, nonNull e rowConditions), que varriam a tabela inteira a cada execução.
+// Devolve uma linha por violação: a regra e a linha (ou a chave repetida) em JSON.
+// Como nas built-in, uma condição que dá NULL não conta como violação.
+function regrasDaJanela({ tabela, janela, chave, naoNulas, condicoes }) {
+  // Literal SQL com o texto da regra (as regras têm aspas simples, ex.: papel IN ('embarque')).
+  const texto = (sql) => `'${sql.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+  const todas = [...naoNulas.map((coluna) => `${coluna} IS NOT NULL`), ...condicoes];
+  const verificacoes = todas
+    .map((condicao) => `IF(NOT (${condicao}), ${texto(condicao)}, NULL)`)
+    .join(",\n    ");
+  return `
+WITH linhas AS (
+  SELECT * FROM ${tabela} WHERE ${janela}
+)
+SELECT ${texto(`chave repetida: ${chave.join(", ")}`)} AS regra_violada,
+  TO_JSON_STRING(STRUCT(${chave.join(", ")}, COUNT(*) AS ocorrencias)) AS linha
+FROM linhas
+GROUP BY ${chave.join(", ")}
+HAVING COUNT(*) > 1
+UNION ALL
+SELECT regra_violada, TO_JSON_STRING(l) AS linha
+FROM linhas AS l, UNNEST([
+    ${verificacoes}
+  ]) AS regra_violada
+WHERE regra_violada IS NOT NULL`;
+}
+
 module.exports = {
+  regrasDaJanela,
   REGRAS,
   REGRAS_Q4,
   rotuloFornecedor,

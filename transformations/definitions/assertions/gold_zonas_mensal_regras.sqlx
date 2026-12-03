@@ -1,0 +1,26 @@
+config {
+  type: "assertion",
+  name: "gold_zonas_mensal_regras",
+  tags: ["gold"],
+  description: "Regras de zonas_mensal (chave única, colunas não nulas e condições por linha), só nos meses da janela. Substitui as assertions built-in, que varriam a tabela inteira. Devolve uma linha por violação."
+}
+
+js {
+  const { filtroJanela } = require("includes/silver");
+  const { regrasDaJanela } = require("includes/gold");
+  const vars = dataform.projectConfig.vars;
+}
+
+${regrasDaJanela({
+  tabela: ref("mateus_gold", "zonas_mensal"),
+  janela: filtroJanela("dt", vars.data_inicio, vars.data_fim),
+  chave: ["dt", "papel", "location_id", "classe_trajeto"],
+  naoNulas: ["dt", "papel", "location_id", "classe_trajeto", "borough", "zona", "eh_aeroporto"],
+  condicoes: [
+    "papel IN ('embarque', 'desembarque')",
+    "classe_trajeto IN ('Aeroporto', 'Urbano')",
+    "location_id BETWEEN 1 AND 263",
+    "qtd_corridas > 0",
+    "NOT eh_aeroporto OR classe_trajeto = 'Aeroporto'"
+  ]
+})}

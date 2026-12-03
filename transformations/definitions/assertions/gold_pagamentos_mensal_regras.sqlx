@@ -1,0 +1,24 @@
+config {
+  type: "assertion",
+  name: "gold_pagamentos_mensal_regras",
+  tags: ["gold"],
+  description: "Regras de pagamentos_mensal (chave única, colunas não nulas e condições por linha), só nos meses da janela. Substitui as assertions built-in, que varriam a tabela inteira. Devolve uma linha por violação."
+}
+
+js {
+  const { filtroJanela } = require("includes/silver");
+  const { regrasDaJanela } = require("includes/gold");
+  const vars = dataform.projectConfig.vars;
+}
+
+${regrasDaJanela({
+  tabela: ref("mateus_gold", "pagamentos_mensal"),
+  janela: filtroJanela("dt", vars.data_inicio, vars.data_fim),
+  chave: ["dt", "payment_type"],
+  naoNulas: ["dt", "rotulo_pagamento", "qtd_corridas", "qtd_corridas_todas"],
+  condicoes: [
+    "qtd_corridas BETWEEN 0 AND qtd_corridas_todas",
+    "qtd_corridas_todas > 0",
+    "qtd_corridas_cartao = IF(payment_type = 1, qtd_corridas, 0)"
+  ]
+})}

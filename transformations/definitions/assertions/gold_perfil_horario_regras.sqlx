@@ -1,0 +1,25 @@
+config {
+  type: "assertion",
+  name: "gold_perfil_horario_regras",
+  tags: ["gold"],
+  description: "Regras de perfil_horario (chave única, colunas não nulas e condições por linha), só nos meses da janela. Substitui as assertions built-in, que varriam a tabela inteira. Devolve uma linha por violação."
+}
+
+js {
+  const { filtroJanela } = require("includes/silver");
+  const { regrasDaJanela } = require("includes/gold");
+  const vars = dataform.projectConfig.vars;
+}
+
+${regrasDaJanela({
+  tabela: ref("mateus_gold", "perfil_horario"),
+  janela: filtroJanela("dt", vars.data_inicio, vars.data_fim),
+  chave: ["dt", "data_embarque", "hora_embarque"],
+  naoNulas: ["dt", "data_embarque", "hora_embarque", "dia_semana", "nome_dia_semana"],
+  condicoes: [
+    "hora_embarque BETWEEN 0 AND 23",
+    "dia_semana BETWEEN 1 AND 7",
+    "qtd_corridas > 0",
+    "data_embarque BETWEEN DATE_SUB(dt, INTERVAL 1 DAY) AND DATE_ADD(LAST_DAY(dt), INTERVAL 1 DAY)"
+  ]
+})}

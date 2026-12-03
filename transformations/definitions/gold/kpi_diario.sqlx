@@ -19,17 +19,6 @@ config {
     qtd_cbd: "Corridas aprovadas com cbd_congestion_fee > 0 (pedágio de congestionamento, desde 2025-01-05).",
     qtd_aeroporto: "Corridas aprovadas com embarque ou desembarque em aeroporto (JFK, LaGuardia, EWR).",
     qtd_corridas_todas: "Aprovadas + quarentena (Q2: todas as corridas do dia)."
-  },
-  assertions: {
-    uniqueKey: ["dt", "data_embarque"],
-    nonNull: ["dt", "qtd_corridas", "qtd_corridas_todas"],
-    rowConditions: [
-      "qtd_corridas BETWEEN 0 AND qtd_corridas_todas",
-      "qtd_corridas_cartao <= qtd_corridas",
-      "qtd_flex_fare + qtd_corridas_cartao <= qtd_corridas",
-      "qtd_aeroporto + qtd_urbano = qtd_corridas",
-      "qtd_corridas = 0 OR data_embarque IS NOT NULL"
-    ]
   }
 }
 
@@ -59,15 +48,17 @@ SELECT
   c.dt,
   c.data_embarque,
   ${metricasCorridas("c.aprovada")},
+  -- COALESCE nas somas: um dia em que a coluna é toda nula (ex.: cbd_congestion_fee antes de
+  -- 2025) soma 0, e não NULL, para o Looker não perder o dia ao somar.
   COUNTIF(c.aprovada AND c.payment_type = 0) AS qtd_flex_fare,
-  SUM(IF(c.aprovada AND c.payment_type = 0, c.total_amount, 0)) AS soma_total_amount_flex_fare,
+  COALESCE(SUM(IF(c.aprovada AND c.payment_type = 0, c.total_amount, 0)), 0) AS soma_total_amount_flex_fare,
   COUNTIF(c.aprovada AND c.cbd_congestion_fee > 0) AS qtd_cbd,
-  SUM(IF(c.aprovada, c.cbd_congestion_fee, 0)) AS soma_cbd_congestion_fee,
+  COALESCE(SUM(IF(c.aprovada, c.cbd_congestion_fee, 0)), 0) AS soma_cbd_congestion_fee,
   COUNTIF(c.aprovada AND ${classeTrajeto("zpu", "zdo")} = 'Aeroporto') AS qtd_aeroporto,
   COUNTIF(c.aprovada AND ${classeTrajeto("zpu", "zdo")} = 'Urbano') AS qtd_urbano,
   COUNT(*) AS qtd_corridas_todas,
-  SUM(c.total_amount) AS soma_total_amount_todas,
-  SUM(c.trip_distance) AS soma_trip_distance_todas
+  COALESCE(SUM(c.total_amount), 0) AS soma_total_amount_todas,
+  COALESCE(SUM(c.trip_distance), 0) AS soma_trip_distance_todas
 FROM corridas AS c
 LEFT JOIN ${ref("dim_zonas")} AS zpu ON zpu.location_id = c.pu_location_id
 LEFT JOIN ${ref("dim_zonas")} AS zdo ON zdo.location_id = c.do_location_id

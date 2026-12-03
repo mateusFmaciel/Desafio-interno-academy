@@ -1,0 +1,25 @@
+config {
+  type: "assertion",
+  name: "gold_qualidade_mensal_regras",
+  tags: ["gold"],
+  description: "Regras de qualidade_mensal (chave única, colunas não nulas e condições por linha), só nos meses da janela. Substitui as assertions built-in, que varriam a tabela inteira. Devolve uma linha por violação."
+}
+
+js {
+  const { filtroJanela } = require("includes/silver");
+  const { regrasDaJanela } = require("includes/gold");
+  const vars = dataform.projectConfig.vars;
+}
+
+${regrasDaJanela({
+  tabela: ref("mateus_gold", "qualidade_mensal"),
+  janela: filtroJanela("dt", vars.data_inicio, vars.data_fim),
+  chave: ["dt", "vendor_id"],
+  naoNulas: ["dt", "rotulo_fornecedor", "linhas_bronze", "linhas_unicas", "qtd_aprovadas", "qtd_quarentena"],
+  condicoes: [
+    "linhas_bronze = linhas_unicas + duplicatas_removidas",
+    "linhas_unicas = qtd_aprovadas + qtd_quarentena",
+    "qtd_invalidas_q4 <= qtd_quarentena",
+    "qtd_fare_invalido <= linhas_unicas"
+  ]
+})}

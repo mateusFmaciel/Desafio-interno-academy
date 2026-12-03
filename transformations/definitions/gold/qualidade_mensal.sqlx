@@ -18,16 +18,6 @@ config {
     qtd_fare_invalido: "Regra 8 (D3-b): fare_amount <= 0 ou nulo. Só contador, não põe em quarentena.",
     min_embarque: "Menor embarque entre as corridas deduplicadas (Q1).",
     max_embarque: "Maior embarque entre as corridas deduplicadas (Q1)."
-  },
-  assertions: {
-    uniqueKey: ["dt", "vendor_id"],
-    nonNull: ["dt", "rotulo_fornecedor", "linhas_bronze", "linhas_unicas", "qtd_aprovadas", "qtd_quarentena"],
-    rowConditions: [
-      "linhas_bronze = linhas_unicas + duplicatas_removidas",
-      "linhas_unicas = qtd_aprovadas + qtd_quarentena",
-      "qtd_invalidas_q4 <= qtd_quarentena",
-      "qtd_fare_invalido <= linhas_unicas"
-    ]
   }
 }
 

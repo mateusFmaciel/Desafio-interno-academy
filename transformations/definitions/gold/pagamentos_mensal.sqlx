@@ -12,15 +12,6 @@ config {
     payment_type: "Código da TLC (0 = Flex Fare). Nulo vira um grupo próprio ('Não informado').",
     rotulo_pagamento: "Legenda do dicionário da TLC, em português. Código fora dela: 'Fora do dicionário'.",
     qtd_corridas_todas: "Aprovadas + quarentena. Ticket médio da Q3 = soma_total_amount_todas / qtd_corridas_todas."
-  },
-  assertions: {
-    uniqueKey: ["dt", "payment_type"],
-    nonNull: ["dt", "rotulo_pagamento", "qtd_corridas", "qtd_corridas_todas"],
-    rowConditions: [
-      "qtd_corridas BETWEEN 0 AND qtd_corridas_todas",
-      "qtd_corridas_todas > 0",
-      "qtd_corridas_cartao = IF(payment_type = 1, qtd_corridas, 0)"
-    ]
   }
 }
 
@@ -51,6 +42,6 @@ SELECT
   ${rotuloPagamento("payment_type")} AS rotulo_pagamento,
   ${metricasCorridas("aprovada")},
   COUNT(*) AS qtd_corridas_todas,
-  SUM(total_amount) AS soma_total_amount_todas
+  COALESCE(SUM(total_amount), 0) AS soma_total_amount_todas
 FROM corridas
 GROUP BY dt, payment_type
