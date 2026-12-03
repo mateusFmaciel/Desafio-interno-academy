@@ -1,5 +1,7 @@
 // Lógica compartilhada da silver: tipagem, deduplicação da Q5 e regras de quarentena.
-// silver.yellow_viagens fica com as corridas sem motivo; a quarentena, com as demais.
+// A bronze é lida UMA vez por execução, em silver._stg_classificado (deduplica e classifica a
+// janela); yellow_viagens (sem motivo), a quarentena (com motivo) e auditoria_deduplicacao
+// leem só dessa staging.
 // Regras e números: docs/dashboard-spec.md, seção 2 (a regra 8, fare_invalido, NÃO rejeita: D3).
 
 // As 11 regras ativas. Nas regras 1–7, nulo falha ("comparação com nulo não é verdadeira").
@@ -27,32 +29,46 @@ const REGRAS = [
   ["valor_extremo", "COALESCE(total_amount > 1000, FALSE)"],
 ];
 
-// Colunas da silver, na ordem: as 21 do contrato tipadas + 2 derivadas.
+// Tipagem semântica da silver: [coluna da bronze, coluna da silver, tipo]. Só as 11 críticas
+// do contrato + cbd_congestion_fee (a única opcional que a gold usa). As outras 9 opcionais
+// ficam só na bronze: a silver não as lê, e a leitura da bronze cai de 21 para 12 colunas.
+const TIPAGEM_SILVER = [
+  ["VendorID", "vendor_id", "INT64"],
+  ["tpep_pickup_datetime", "embarque", "TIMESTAMP"],
+  ["tpep_dropoff_datetime", "desembarque", "TIMESTAMP"],
+  ["passenger_count", "passenger_count", "INT64"],
+  ["trip_distance", "trip_distance", "FLOAT64"],
+  ["PULocationID", "pu_location_id", "INT64"],
+  ["DOLocationID", "do_location_id", "INT64"],
+  ["payment_type", "payment_type", "INT64"],
+  ["fare_amount", "fare_amount", "FLOAT64"],
+  ["tip_amount", "tip_amount", "FLOAT64"],
+  ["total_amount", "total_amount", "FLOAT64"],
+  ["cbd_congestion_fee", "cbd_congestion_fee", "FLOAT64"],
+];
+
+// Colunas da silver (aprovadas e quarentena), na ordem: dt + as 12 tipadas + 2 derivadas.
 const COLUNAS_SILVER = [
   "dt",
-  "vendor_id",
-  "embarque",
-  "desembarque",
-  "passenger_count",
-  "trip_distance",
-  "ratecode_id",
-  "store_and_fwd_flag",
-  "pu_location_id",
-  "do_location_id",
-  "payment_type",
-  "fare_amount",
-  "extra",
-  "mta_tax",
-  "tip_amount",
-  "tolls_amount",
-  "improvement_surcharge",
-  "total_amount",
-  "congestion_surcharge",
-  "airport_fee",
-  "cbd_congestion_fee",
-  "request_source",
+  ...TIPAGEM_SILVER.map(([, silver]) => silver),
   "data_embarque",
   "duracao_segundos",
+];
+
+// Chave da Q5 (deduplicação física).
+const CHAVE_Q5 = ["dt", "vendor_id", "embarque", "desembarque", "pu_location_id", "do_location_id"];
+
+// Desempate entre linhas da mesma chave: maior total_amount (D2-a) e, nos empates, as demais
+// colunas não-chave da silver. Se todas empatam, as linhas são idênticas no que a silver
+// guarda, e tanto faz qual fica: o resultado é determinístico sem o hash da linha inteira.
+const DESEMPATE_Q5 = [
+  "total_amount DESC NULLS LAST",
+  "fare_amount DESC NULLS LAST",
+  "trip_distance DESC NULLS LAST",
+  "tip_amount DESC NULLS LAST",
+  "cbd_congestion_fee DESC NULLS LAST",
+  "passenger_count DESC NULLS LAST",
+  "payment_type ASC NULLS LAST",
 ];
 
 // data_inicio/data_fim precisam ser o 1º dia de um mês (o valor de dt). Falha na compilação,
@@ -82,66 +98,83 @@ function filtroJanela(coluna, inicio, fim) {
   return `${coluna} BETWEEN DATE '${inicio}' AND DATE '${fim}'`;
 }
 
-// SELECT com todas as corridas deduplicadas da janela e o array motivos_quarentena.
+// SELECT da staging da silver: as corridas deduplicadas da janela, já com
+// motivos_quarentena, a flag aprovada e linhas_na_chave (quantas linhas da bronze a chave da
+// Q5 tinha, para a auditoria_deduplicacao). A bronze é lida uma vez só, com 12 colunas.
 function corridasClassificadas(bronze, inicio, fim) {
   const motivos = REGRAS.map(([nome, falha]) => `IF(${falha}, '${nome}', NULL)`).join(
     ",\n        "
   );
+  const tipagem = TIPAGEM_SILVER.map(
+    ([coluna, nome, tipo]) => `SAFE_CAST(${coluna} AS ${tipo}) AS ${nome}`
+  ).join(",\n    ");
   return `
 WITH tipadas AS (
   SELECT
     dt,
-    SAFE_CAST(VendorID AS INT64) AS vendor_id,
-    SAFE_CAST(tpep_pickup_datetime AS TIMESTAMP) AS embarque,
-    SAFE_CAST(tpep_dropoff_datetime AS TIMESTAMP) AS desembarque,
-    SAFE_CAST(passenger_count AS INT64) AS passenger_count,
-    SAFE_CAST(trip_distance AS FLOAT64) AS trip_distance,
-    SAFE_CAST(RatecodeID AS INT64) AS ratecode_id,
-    SAFE_CAST(store_and_fwd_flag AS STRING) AS store_and_fwd_flag,
-    SAFE_CAST(PULocationID AS INT64) AS pu_location_id,
-    SAFE_CAST(DOLocationID AS INT64) AS do_location_id,
-    SAFE_CAST(payment_type AS INT64) AS payment_type,
-    SAFE_CAST(fare_amount AS FLOAT64) AS fare_amount,
-    SAFE_CAST(extra AS FLOAT64) AS extra,
-    SAFE_CAST(mta_tax AS FLOAT64) AS mta_tax,
-    SAFE_CAST(tip_amount AS FLOAT64) AS tip_amount,
-    SAFE_CAST(tolls_amount AS FLOAT64) AS tolls_amount,
-    SAFE_CAST(improvement_surcharge AS FLOAT64) AS improvement_surcharge,
-    SAFE_CAST(total_amount AS FLOAT64) AS total_amount,
-    SAFE_CAST(congestion_surcharge AS FLOAT64) AS congestion_surcharge,
-    SAFE_CAST(airport_fee AS FLOAT64) AS airport_fee,
-    SAFE_CAST(cbd_congestion_fee AS FLOAT64) AS cbd_congestion_fee,
-    SAFE_CAST(request_source AS STRING) AS request_source
+    ${tipagem}
   FROM ${bronze}
   WHERE ${filtroJanela("dt", inicio, fim)}
 ),
 -- Q5 pura (D2-a): uma linha por chave, a de maior total_amount. Nulos na chave caem no
--- mesmo grupo. O fingerprint só desempata totais iguais, para o resultado ser estável.
+-- mesmo grupo. linhas_na_chave conta a chave antes do filtro (duplicatas = linhas - 1).
 deduplicadas AS (
-  SELECT *
-  FROM tipadas AS t
-  QUALIFY ROW_NUMBER() OVER (
-    PARTITION BY dt, vendor_id, embarque, desembarque, pu_location_id, do_location_id
-    ORDER BY total_amount DESC NULLS LAST, FARM_FINGERPRINT(TO_JSON_STRING(t))
-  ) = 1
+  SELECT *, COUNT(*) OVER chave AS linhas_na_chave
+  FROM tipadas
+  QUALIFY ROW_NUMBER() OVER (chave ORDER BY ${DESEMPATE_Q5.join(", ")}) = 1
+  WINDOW chave AS (PARTITION BY ${CHAVE_Q5.join(", ")})
+),
+classificadas AS (
+  SELECT
+    *,
+    DATE(embarque) AS data_embarque,
+    TIMESTAMP_DIFF(desembarque, embarque, SECOND) AS duracao_segundos,
+    ARRAY(
+      SELECT motivo
+      FROM UNNEST([
+          ${motivos}
+      ]) AS motivo WITH OFFSET AS posicao
+      WHERE motivo IS NOT NULL
+      ORDER BY posicao
+    ) AS motivos_quarentena
+  FROM deduplicadas
 )
 SELECT
-  *,
-  DATE(embarque) AS data_embarque,
-  TIMESTAMP_DIFF(desembarque, embarque, SECOND) AS duracao_segundos,
-  ARRAY(
-    SELECT motivo
-    FROM UNNEST([
-        ${motivos}
-    ]) AS motivo
-    WHERE motivo IS NOT NULL
-  ) AS motivos_quarentena
-FROM deduplicadas`;
+  ${COLUNAS_SILVER.join(", ")},
+  motivos_quarentena,
+  ARRAY_LENGTH(motivos_quarentena) = 0 AS aprovada,
+  linhas_na_chave
+FROM classificadas`;
+}
+
+// Descrição da staging com a janela: é por ela que as tabelas da silver conferem a staging.
+function descricaoStaging(inicio, fim) {
+  return `Staging da silver (janela ${mesValido(inicio, "data_inicio")} a ${mesValido(fim, "data_fim")}). Expira em 1 h.`;
+}
+
+// Trava que roda ANTES do DELETE da janela nas tabelas da silver: a staging existe (não
+// expirou) e foi criada para esta mesma janela. Sem ela, uma staging expirada ou de outra
+// execução (backfill e agendada ao mesmo tempo) faria o DELETE apagar a janela e o INSERT
+// gravar nada. Lê só metadados (INFORMATION_SCHEMA), sem ler dados.
+function travaStaging(staging, inicio, fim) {
+  const [projeto, dataset, tabela] = staging.replace(/`/g, "").split(".");
+  return `ASSERT EXISTS (
+  SELECT 1
+  FROM \`${projeto}.${dataset}.INFORMATION_SCHEMA.TABLE_OPTIONS\`
+  WHERE table_name = '${tabela}'
+    AND option_name = 'description'
+    AND STRPOS(option_value, '${descricaoStaging(inicio, fim)}') > 0
+) AS 'A staging ${tabela} não existe (expirou) ou é de outra janela: rode a silver inteira (tag silver), que recria a staging antes de apagar a janela.'`;
 }
 
 module.exports = {
   REGRAS,
+  descricaoStaging,
+  travaStaging,
+  TIPAGEM_SILVER,
   COLUNAS_SILVER,
+  CHAVE_Q5,
+  DESEMPATE_Q5,
   mesValido,
   ignorarAusentes,
   filtroJanela,

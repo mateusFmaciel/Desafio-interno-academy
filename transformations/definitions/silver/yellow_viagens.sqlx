@@ -13,16 +13,17 @@ config {
 }
 
 js {
-  const { corridasClassificadas, filtroJanela, COLUNAS_SILVER } = require("includes/silver");
+  const { filtroJanela, travaStaging, COLUNAS_SILVER } = require("includes/silver");
   const vars = dataform.projectConfig.vars;
 }
 
 pre_operations {
+  -- Antes de apagar a janela: a staging existe e é desta janela.
+  ${travaStaging(ref("_stg_classificado"), vars.data_inicio, vars.data_fim)};
   ${when(incremental(), `DELETE FROM ${self()} WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}`)}
 }
 
 SELECT ${COLUNAS_SILVER.join(", ")}
-FROM (
-  ${corridasClassificadas(ref("mateus_bronze", "yellow_viagens"), vars.data_inicio, vars.data_fim)}
-)
-WHERE ARRAY_LENGTH(motivos_quarentena) = 0
+FROM ${ref("_stg_classificado")}
+WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}
+  AND aprovada

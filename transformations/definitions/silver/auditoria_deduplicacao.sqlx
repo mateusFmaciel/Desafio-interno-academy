@@ -10,34 +10,28 @@ config {
 }
 
 js {
-  const { filtroJanela } = require("includes/silver");
+  const { filtroJanela, travaStaging } = require("includes/silver");
   const vars = dataform.projectConfig.vars;
 }
 
 pre_operations {
+  -- Antes de apagar a janela: a staging existe e é desta janela.
+  ${travaStaging(ref("_stg_classificado"), vars.data_inicio, vars.data_fim)};
   ${when(incremental(), `DELETE FROM ${self()} WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}`)}
 }
 
--- Um grupo = uma chave da Q5. GROUP BY trata nulos como iguais, como o PARTITION BY da silver.
-WITH grupos AS (
-  SELECT
-    dt,
-    SAFE_CAST(VendorID AS INT64) AS vendor_id,
-    COUNT(*) AS linhas,
-    MIN(SAFE_CAST(tpep_pickup_datetime AS TIMESTAMP)) AS min_pickup,
-    MAX(SAFE_CAST(tpep_pickup_datetime AS TIMESTAMP)) AS max_pickup
-  FROM ${ref("mateus_bronze", "yellow_viagens")}
-  WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}
-  GROUP BY dt, VendorID, tpep_pickup_datetime, tpep_dropoff_datetime, PULocationID, DOLocationID
-)
+-- Cada linha da staging é uma chave da Q5; linhas_na_chave é quantas linhas da bronze ela
+-- tinha. Somando por mês e fornecedor: linhas da bronze, chaves únicas e duplicatas. Como o
+-- embarque faz parte da chave, o min/max entre as chaves é o mesmo da bronze inteira.
 SELECT
   dt,
   vendor_id,
-  SUM(linhas) AS linhas_bronze,
+  SUM(linhas_na_chave) AS linhas_bronze,
   COUNT(*) AS linhas_unicas,
-  SUM(linhas) - COUNT(*) AS duplicatas_removidas,
-  MIN(min_pickup) AS min_pickup_datetime,
-  MAX(max_pickup) AS max_pickup_datetime,
+  SUM(linhas_na_chave) - COUNT(*) AS duplicatas_removidas,
+  MIN(embarque) AS min_pickup_datetime,
+  MAX(embarque) AS max_pickup_datetime,
   CURRENT_TIMESTAMP() AS executado_em
-FROM grupos
+FROM ${ref("_stg_classificado")}
+WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}
 GROUP BY dt, vendor_id

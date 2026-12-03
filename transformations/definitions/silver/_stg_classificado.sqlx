@@ -1,0 +1,27 @@
+config {
+  type: "operations",
+  schema: "mateus_silver",
+  name: "_stg_classificado",
+  hasOutput: true,
+  tags: ["silver"],
+  description: "Staging efêmera da janela: lê a bronze uma vez (12 colunas), deduplica pela Q5 e calcula motivos_quarentena. yellow_viagens, yellow_viagens_quarentena e auditoria_deduplicacao leem só daqui. Some sozinha 1 h depois de criada."
+}
+
+js {
+  const { corridasClassificadas, descricaoStaging } = require("includes/silver");
+  const vars = dataform.projectConfig.vars;
+}
+
+-- Recriada a cada execução, só com a janela. Clusterizada por `aprovada`: a silver lê só os
+-- blocos das aprovadas, e a quarentena só os das demais.
+-- A descrição leva a janela: antes de apagar a própria janela, cada tabela da silver confere
+-- que esta staging existe e é da mesma janela (travaStaging, em includes/silver.js).
+CREATE OR REPLACE TABLE ${self()}
+PARTITION BY dt
+CLUSTER BY aprovada
+OPTIONS (
+  expiration_timestamp = TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 1 HOUR),
+  description = '${descricaoStaging(vars.data_inicio, vars.data_fim)}'
+)
+AS
+${corridasClassificadas(ref("mateus_bronze", "yellow_viagens"), vars.data_inicio, vars.data_fim)}
