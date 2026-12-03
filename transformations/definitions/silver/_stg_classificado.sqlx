@@ -1,10 +1,14 @@
+-- Staging efêmera da janela: lê a bronze uma vez (12 colunas), deduplica pela Q5 e calcula
+-- motivos_quarentena. yellow_viagens, yellow_viagens_quarentena e auditoria_deduplicacao leem
+-- só daqui. Some sozinha 1 h depois de criada.
+-- Sem `description` no config: o Dataform aplicaria um ALTER TABLE SET OPTIONS depois da
+-- operação e sobrescreveria a descrição com a janela, que a travaStaging confere.
 config {
   type: "operations",
   schema: "mateus_silver",
   name: "_stg_classificado",
   hasOutput: true,
-  tags: ["silver"],
-  description: "Staging efêmera da janela: lê a bronze uma vez (12 colunas), deduplica pela Q5 e calcula motivos_quarentena. yellow_viagens, yellow_viagens_quarentena e auditoria_deduplicacao leem só daqui. Some sozinha 1 h depois de criada."
+  tags: ["silver"]
 }
 
 js {
