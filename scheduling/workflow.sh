@@ -3,9 +3,9 @@
 #
 # Uso:  GCP_PROJECT=<projeto> bash scheduling/workflow.sh
 # Git Bash no Windows: GCLOUD="$LOCALAPPDATA/Google/Cloud SDK/google-cloud-sdk/bin/gcloud.cmd"
-# PowerShell (equivalente): gcloud workflows deploy pipeline-yellow --location=us-central1 `
-#   --source=scheduling/pipeline.yaml --service-account=sa-workflows@<projeto>.iam.gserviceaccount.com `
-#   --env-vars-file=<arquivo com as 5 variáveis abaixo>
+# PowerShell (equivalente): gcloud workflows deploy mateus-pipeline-yellow --location=us-central1 `
+#   --source=scheduling/pipeline.yaml --service-account=sa-workflows-mateus@<projeto>.iam.gserviceaccount.com `
+#   --env-vars-file=<arquivo com as 5 variáveis abaixo> --call-log-level=log-none
 #
 # Nenhum nome fica no YAML: o Workflow lê estas variáveis com sys.get_env(). Os padrões
 # seguem docs/arquitetura.md (seção 3) e qualquer um pode ser sobrescrito pelo ambiente.
@@ -13,12 +13,13 @@ set -euo pipefail
 
 : "${GCP_PROJECT:?defina GCP_PROJECT}"
 REGIAO="${GCP_REGION:-us-central1}"
-WORKFLOW="${WORKFLOW_NAME:-pipeline-yellow}"
-WORKFLOW_SA="${WORKFLOW_SA:-sa-workflows@${GCP_PROJECT}.iam.gserviceaccount.com}"
-JOB="${JOB_NAME:-ingestao-yellow}"
-REPO="${DATAFORM_REPO:-nyc-taxi-dataform}"
-DATAFORM_SA="${DATAFORM_SA:-sa-dataform@${GCP_PROJECT}.iam.gserviceaccount.com}"
-BUCKET="${GCS_BUCKET:-${GCP_PROJECT}-raw}"
+# Padrões = produção do lab-da-academy (prefixo mateus), conferida em 2026-12-06.
+WORKFLOW="${WORKFLOW_NAME:-mateus-pipeline-yellow}"
+WORKFLOW_SA="${WORKFLOW_SA:-sa-workflows-mateus@${GCP_PROJECT}.iam.gserviceaccount.com}"
+JOB="${JOB_NAME:-mateus-ingestao-yellow}"
+REPO="${DATAFORM_REPO:-nyc-taxi-dataform-mateus}"
+DATAFORM_SA="${DATAFORM_SA:-sa-dataform-mateus@${GCP_PROJECT}.iam.gserviceaccount.com}"
+BUCKET="${GCS_BUCKET:-${GCP_PROJECT}-mateus-raw}"
 # Ponto de partida do agendado enquanto o workspace estado-scheduler não tem o arquivo de watermark:
 # o 1º mês que o cron procura é o seguinte a este.
 WATERMARK_INICIAL="${WATERMARK_INICIAL:-2026-09}"
@@ -49,4 +50,6 @@ caminho() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "$
   --source="$(caminho "$pasta/pipeline.yaml")" \
   --service-account="$WORKFLOW_SA" \
   --env-vars-file="$(caminho "$variaveis")" \
-  --call-log-level=log-errors-only
+  --call-log-level=log-none
+# log-none e o log_noop do pipeline.yaml: a sa-workflows-mateus ainda não tem
+# roles/logging.logWriter. Com o papel concedido, voltar a log-errors-only junto com o sys.log.

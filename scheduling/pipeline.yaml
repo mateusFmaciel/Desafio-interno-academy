@@ -131,7 +131,7 @@ main:
                     - condition: ${branch != "main"}
                       steps:
                         - registrar_branch:
-                            call: sys.log
+                            call: log_noop
                             args:
                               severity: WARNING
                               json:
@@ -150,7 +150,7 @@ main:
           - condition: ${modo == "agendado" and map.get(novos, "quantidade") == 0}
             steps:
               - registrar_sem_meses_novos:
-                  call: sys.log
+                  call: log_noop
                   args:
                     severity: INFO
                     json:
@@ -177,7 +177,7 @@ main:
                       - name: INGESTAO_FIM
                         value: ${mes_fim}
     - registrar_periodo:
-        call: sys.log
+        call: log_noop
         args:
           severity: INFO
           json:
@@ -510,7 +510,7 @@ ler_watermark:
           - condition: ${int(text.replace_all(ultimo_mes, "-", "")) < 201012}
             raise: '${"watermark antes de 2010-12 (o legado 2009-2010 não está habilitado), origem " + origem + ": " + ultimo_mes}'
     - registrar_leitura:
-        call: sys.log
+        call: log_noop
         args:
           severity: INFO
           json:
@@ -541,7 +541,7 @@ gravar_watermark:
           result: gravado
         retry: ${http.default_retry}
     - registrar:
-        call: sys.log
+        call: log_noop
         args:
           severity: INFO
           json:
@@ -679,3 +679,15 @@ aguardar_dataform:
                       - falhas: '${list.concat(falhas, default(map.get(acao, ["target", "name"]), "acao") + ": " + default(map.get(acao, "failureReason"), "sem motivo"))}'
     - falhou:
         raise: '${"Dataform terminou em " + map.get(resposta.body, "state") + ": " + json.encode_to_string(falhas)}'
+
+# TEMPORÁRIO (lab-da-academy): a sa-workflows-mateus ainda não tem roles/logging.logWriter,
+# e sys.log daria 403 e derrubaria a execução. Este sub-workflow tem os mesmos parâmetros do
+# sys.log e só devolve true: a mensagem é descartada e o pipeline segue. O resultado final
+# (passo concluir) e o histórico de execuções não dependem dele.
+# Quando o Admin conceder o papel: trocar as 5 chamadas "call: log_noop" por "call: sys.log",
+# apagar este bloco e republicar o Workflow.
+log_noop:
+  params: [severity, json]
+  steps:
+    - ok:
+        return: true

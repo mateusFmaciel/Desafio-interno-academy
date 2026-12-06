@@ -275,15 +275,18 @@ class Emulador:
 
     def _chamar(self, nome: str, argumentos: dict, variaveis: dict):
         args = self.avaliar(argumentos, variaveis)
+        # log_noop é o substituto temporário do sys.log em produção (falta logging.logWriter
+        # na SA; ver o fim de scheduling/pipeline.yaml). Os dois contam como "registrar
+        # mensagem": o teste confere o que o Workflow emite, não o destino na GCP.
+        if nome in ("sys.log", "log_noop"):
+            self.fake.log(args.get("json", args.get("text")))
+            return None
         if nome in self.definicao:
             parametros = self.definicao[nome].get("params", [])
             faltando = [p for p in parametros if p not in args]
             if faltando:  # o Workflows real falha com argumento ausente
                 raise AssertionError(f"{nome}: argumento ausente {faltando}")
             return self.subworkflow(nome, [args[p] for p in parametros])
-        if nome == "sys.log":
-            self.fake.log(args.get("json", args.get("text")))
-            return None
         if nome == "sys.sleep":
             self.fake.dormir(args["seconds"])
             return None
