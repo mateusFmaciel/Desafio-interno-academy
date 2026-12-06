@@ -41,7 +41,7 @@ De 2011 em diante não há quebra estrutural: só mudam tipos, a caixa de um nom
 | **2025-01** → | Coluna nova **`cbd_congestion_fee`** (DOUBLE) |
 | **2026-06** → | Coluna nova **`request_source`** (large_string) |
 
-**2011–2020 (nível 3), por amostragem, sem fronteiras exatas:** os tipos variam até dentro do mesmo ano. `passenger_count`/`RatecodeID` são INT64 em 2011, 2014, 2015, 2017 e 2018-01, e DOUBLE em 2018-12, 2019 e 2020. `congestion_surcharge` e `airport_fee` vêm com tipo `null` (colunas vazias) em 2014-06 a 2018-12 e DOUBLE em 2011-01 e 2018-01. `airport_fee` volta a ser `null` em 2019–2020. As 14 amostras de 2011 a 2020 passaram pelo contrato sem erro de nome ou tipo (os valores não foram testados).
+**2011–2020 (nível 3), por amostragem, sem fronteiras exatas:** os tipos variam até dentro do mesmo ano. `passenger_count`/`RatecodeID` são INT64 em 2011, 2014, 2015, 2017 e 2018-01, e DOUBLE em 2018-12, 2019 e 2020. `congestion_surcharge` e `airport_fee` vêm com tipo `null` (colunas vazias) em 2014-06 a 2018-12 e DOUBLE em 2011-01 e 2018-01. `airport_fee` volta a ser `null` em 2019–2020. As 14 amostras de 2011 a 2020 passaram pelo contrato sem erro de nome ou tipo (os valores não foram testados). **Atualização (2026-12-06):** a varredura dos rodapés de todos os 189 meses (2011-01 a 2026-09) deu as fronteiras exatas (27 eras) e confirmou que todos são compatíveis com o contrato. Ver `docs/validacao-contrato-metadados.md`.
 
 Os timestamps são µs em todas as amostras, de 2011 a 2026.
 
