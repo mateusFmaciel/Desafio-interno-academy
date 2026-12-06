@@ -1,0 +1,1353 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guia visual · Painel NYC Yellow Taxi (Looker Studio)</title>
+<style>
+  /* Guia de referência para montar o Looker Studio sobre a gold.
+     Cores da marca (ipnet by vivo) no cabeçalho e nos destaques; nos gráficos, tons da mesma
+     família validados para contraste e daltonismo (o #82D400 tem só 1,85:1 sobre branco). */
+  :root {
+    color-scheme: light;
+    --header: #111315;
+    --bg: #F4F5F7;
+    --surface: #FFFFFF;
+    --border: #E3E6EA;
+    --grid: #ECEEF1;
+    --text: #191B1F;
+    --text-2: #5B6270;
+    --text-3: #8A909B;
+    --brand-green: #82D400;
+    --brand-purple: #660099;
+    --brand-lilac: #BD4AFF;
+    --series-green: #5FA000;   /* série 1: corridas, urbano */
+    --series-purple: #7A1FB8;  /* série 2: ticket, aeroporto, destaque */
+    --muted: #C3C8D0;          /* categorias sem destaque */
+    --good: #0aac23;
+    --critical: #dc3c3d;
+    --radius: 14px;
+    font-family: "Segoe UI", Inter, system-ui, -apple-system, Roboto, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.45; }
+  button, select { font: inherit; }
+
+  /* Cabeçalho */
+  header.top { background: var(--header); color: #fff; }
+  .top-inner { max-width: 1320px; margin: 0 auto; padding: 18px 28px 0; }
+  .brand-row { display: flex; align-items: center; gap: 18px; }
+  .brand-row svg.logo { height: 34px; width: auto; flex: none; }
+  .brand-sep { width: 1px; height: 30px; background: #2C3036; }
+  .brand-title { font-size: 19px; font-weight: 600; letter-spacing: .1px; }
+  .brand-sub { font-size: 12.5px; color: #9EA4AE; }
+  .brand-row .spacer { flex: 1; }
+  .btn-formulas {
+    background: transparent; color: #C9CED6; border: 1px solid #3A3F46; border-radius: 999px;
+    padding: 6px 14px; cursor: pointer; font-size: 12.5px; display: inline-flex; gap: 8px; align-items: center;
+  }
+  .btn-formulas:hover, .btn-formulas:focus-visible { border-color: var(--brand-green); color: #fff; outline: none; }
+  .btn-formulas .fx { color: var(--brand-green); font-weight: 700; font-style: italic; }
+
+  nav.tabs { display: flex; gap: 4px; margin-top: 18px; overflow-x: auto; }
+  nav.tabs button {
+    background: none; border: none; color: #A9AFB8; padding: 12px 16px 13px; cursor: pointer;
+    border-bottom: 3px solid transparent; white-space: nowrap; font-weight: 500;
+  }
+  nav.tabs button:hover { color: #fff; }
+  nav.tabs button[aria-selected="true"] { color: #fff; border-bottom-color: var(--brand-green); }
+  nav.tabs button:focus-visible { outline: 2px solid var(--brand-green); outline-offset: -2px; }
+
+  /* Linha de filtros */
+  .filters { max-width: 1320px; margin: 0 auto; padding: 18px 28px 0; display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
+  .filter-group { display: flex; align-items: center; gap: 10px; }
+  .filter-label { font-size: 12px; color: var(--text-2); font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
+  .seg { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 3px; }
+  .seg button { border: none; background: none; padding: 6px 14px; border-radius: 999px; cursor: pointer; color: var(--text-2); }
+  .seg button[aria-pressed="true"] { background: var(--header); color: #fff; }
+  .seg button:focus-visible { outline: 2px solid var(--series-purple); outline-offset: 1px; }
+  select.ctl {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 6px 30px 6px 12px;
+    color: var(--text); cursor: pointer; appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, #5B6270 50%), linear-gradient(135deg, #5B6270 50%, transparent 50%);
+    background-position: calc(100% - 16px) 52%, calc(100% - 11px) 52%; background-size: 5px 5px; background-repeat: no-repeat;
+  }
+  select.ctl:focus-visible { outline: 2px solid var(--series-purple); outline-offset: 1px; }
+  .page-filters { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }
+  .scope-note { font-size: 12px; color: var(--text-3); }
+
+  /* Páginas */
+  main { max-width: 1320px; margin: 0 auto; padding: 18px 28px 12px; }
+  section.page { display: none; }
+  section.page.active { display: block; }
+  .page-head { display: flex; align-items: baseline; gap: 12px; margin: 4px 0 14px; }
+  .page-head h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  .page-head .hint { color: var(--text-2); font-size: 13px; }
+
+  .grid { display: grid; gap: 16px; margin-bottom: 16px; }
+  .g5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .g-2-1 { grid-template-columns: 2fr 1fr; }
+  .g-1-2 { grid-template-columns: 1fr 2fr; }
+  @media (max-width: 1100px) { .g5 { grid-template-columns: repeat(3, 1fr); } .g4 { grid-template-columns: repeat(2, 1fr); } .g-2-1, .g-1-2 { grid-template-columns: 1fr; } }
+  @media (max-width: 720px) { .g5, .g4, .g2 { grid-template-columns: 1fr; } }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; min-width: 0; }
+  .card-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+  .card-head h2 { font-size: 14.5px; margin: 0; font-weight: 600; }
+  .card-head .sub { font-size: 12.5px; color: var(--text-2); margin-top: 2px; }
+  .card-head .grow { flex: 1; min-width: 0; }
+  .tbl-btn {
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-2); border-radius: 8px;
+    font-size: 11.5px; padding: 3px 9px; cursor: pointer; flex: none;
+  }
+  .tbl-btn:hover, .tbl-btn:focus-visible { color: var(--text); border-color: #B8BEC7; outline: none; }
+  .tbl-btn[aria-pressed="true"] { background: var(--header); color: #fff; border-color: var(--header); }
+
+  /* Cartões de número */
+  .stat .label { font-size: 12.5px; color: var(--text-2); font-weight: 500; }
+  .stat .value { font-size: 30px; font-weight: 600; margin-top: 6px; letter-spacing: -.3px; }
+  .stat .foot { font-size: 12.5px; color: var(--text-2); margin-top: 4px; }
+  .stat.accent { border-top: 3px solid var(--brand-green); }
+  .stat.accent-purple { border-top: 3px solid var(--brand-purple); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 9px; border-radius: 999px; background: #F1E6F8; color: #4D0073; font-weight: 600; }
+  .pill.good { background: #E3F6E6; color: #0B6B1B; }
+  .pill.bad { background: #FBE7E7; color: #9B1C1C; }
+
+  /* Funil */
+  .funnel { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 0; align-items: stretch; }
+  .funnel .step { padding: 4px 18px; border-left: 1px solid var(--grid); }
+  .funnel .step:first-child { border-left: none; padding-left: 0; }
+  .funnel .op { font-size: 12px; color: var(--text-3); font-weight: 600; }
+  .funnel .value { font-size: 26px; font-weight: 600; margin-top: 2px; }
+  .funnel .label { font-size: 12.5px; color: var(--text-2); }
+  .funnel .check { padding: 4px 0 4px 18px; border-left: 1px solid var(--grid); min-width: 190px; }
+  @media (max-width: 1100px) { .funnel { grid-template-columns: repeat(2, 1fr); row-gap: 14px; } .funnel .step:nth-child(3) { border-left: none; padding-left: 0; } .funnel .check { border-left: none; padding-left: 0; } }
+
+  /* Comparativo */
+  .vs { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+  .vs-col { padding: 0 18px; }
+  .vs-col + .vs-col { border-left: 1px solid var(--grid); }
+  .vs-col:first-child { padding-left: 0; }
+  .vs-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; margin-bottom: 10px; }
+  .key { width: 12px; height: 12px; border-radius: 3px; flex: none; display: inline-block; }
+  .key.line { height: 3px; width: 14px; border-radius: 2px; }
+  .vs-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+  .vs-metrics .m .v { font-size: 22px; font-weight: 600; }
+  .vs-metrics .m .l { font-size: 12px; color: var(--text-2); }
+  @media (max-width: 900px) { .vs { grid-template-columns: 1fr; } .vs-col + .vs-col { border-left: none; border-top: 1px solid var(--grid); padding: 14px 0 0; margin-top: 14px; } .vs-col { padding: 0; } .vs-metrics { grid-template-columns: repeat(3, 1fr); } }
+
+  /* Barras horizontais (HTML) */
+  .hbars { display: grid; gap: 6px; }
+  .hbar { display: grid; grid-template-columns: var(--lw, 170px) 1fr auto; align-items: center; gap: 10px; padding: 3px 4px; border-radius: 6px; cursor: default; }
+  .hbar:hover, .hbar:focus-visible { background: #F6F7F9; outline: none; }
+  .hbar .name { font-size: 12.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hbar .track { height: 16px; position: relative; }
+  .hbar .fill { height: 16px; border-radius: 0 4px 4px 0; min-width: 2px; }
+  .hbar .val { font-size: 12.5px; color: var(--text); font-variant-numeric: tabular-nums; text-align: right; min-width: 64px; }
+  .hbar .val small { color: var(--text-2); }
+
+  /* Tabelas */
+  table.data { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.data th { text-align: left; color: var(--text-2); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--surface); }
+  table.data td { padding: 6px 8px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+  table.data td.num, table.data th.num { text-align: right; }
+  .table-wrap { max-height: 340px; overflow: auto; }
+  .rank-bar { height: 8px; border-radius: 0 4px 4px 0; background: var(--series-green); display: inline-block; vertical-align: middle; }
+
+  /* Legendas e SVG */
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--text-2); margin-top: 8px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  svg text { font-family: inherit; }
+  .axis text { fill: var(--text-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .chart { width: 100%; position: relative; }
+
+  /* Tooltip */
+  #tip {
+    position: fixed; pointer-events: none; z-index: 50; background: #fff; border: 1px solid var(--border);
+    border-radius: 10px; box-shadow: 0 8px 24px rgba(17,19,21,.14); padding: 9px 12px; font-size: 12.5px; min-width: 150px;
+    opacity: 0; transition: opacity .08s;
+  }
+  #tip .t { color: var(--text-2); font-size: 11.5px; margin-bottom: 4px; }
+  #tip .r { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+  #tip .r b { font-weight: 650; font-variant-numeric: tabular-nums; }
+  #tip .r .n { color: var(--text-2); }
+
+  footer { max-width: 1320px; margin: 0 auto; padding: 6px 28px 36px; color: var(--text-2); font-size: 12px; }
+  footer p { margin: 4px 0; }
+
+  /* Painel de fórmulas */
+  .overlay { position: fixed; inset: 0; background: rgba(17,19,21,.45); z-index: 60; display: none; }
+  .overlay.open { display: block; }
+  aside.drawer {
+    position: fixed; top: 0; right: 0; height: 100%; width: min(720px, 100%); background: var(--surface); z-index: 61;
+    transform: translateX(100%); transition: transform .18s ease-out; display: flex; flex-direction: column;
+    box-shadow: -12px 0 32px rgba(17,19,21,.18);
+  }
+  aside.drawer.open { transform: none; }
+  .drawer-head { background: var(--header); color: #fff; padding: 16px 22px; display: flex; align-items: center; gap: 12px; }
+  .drawer-head h2 { margin: 0; font-size: 16px; font-weight: 600; flex: 1; }
+  .drawer-head button { background: none; border: 1px solid #3A3F46; color: #C9CED6; border-radius: 8px; padding: 4px 10px; cursor: pointer; }
+  .drawer-tabs { display: flex; gap: 2px; padding: 0 16px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+  .drawer-tabs button { background: none; border: none; padding: 10px 12px; cursor: pointer; color: var(--text-2); border-bottom: 2px solid transparent; white-space: nowrap; }
+  .drawer-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--brand-purple); font-weight: 600; }
+  .drawer-body { overflow-y: auto; padding: 18px 22px 40px; }
+  .drawer-body h3 { font-size: 13.5px; margin: 20px 0 8px; }
+  .drawer-body h3:first-child { margin-top: 0; }
+  .drawer-body p, .drawer-body li { font-size: 13px; color: #33383F; }
+  .drawer-body ul { padding-left: 18px; margin: 6px 0; }
+  .fx-item { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; overflow: hidden; }
+  .fx-item .fx-top { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: #F8F9FA; font-size: 12.5px; }
+  .fx-item .fx-top .nm { font-weight: 600; flex: 1; }
+  .fx-item .fx-top .tp { color: var(--text-2); font-size: 11.5px; }
+  .fx-item pre { margin: 0; padding: 9px 12px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
+  .fx-item .copy { border: 1px solid var(--border); background: #fff; border-radius: 6px; padding: 2px 8px; font-size: 11.5px; cursor: pointer; }
+  .fx-item .copy.ok { border-color: var(--good); color: #0B6B1B; }
+  .callout { border-left: 3px solid var(--brand-purple); background: #F7F0FB; padding: 9px 12px; border-radius: 0 8px 8px 0; font-size: 12.5px; margin: 10px 0; }
+  .callout.green { border-left-color: var(--series-green); background: #F3F9EA; }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; background: #F1F2F4; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="top-inner">
+    <div class="brand-row">
+      <!-- Logo ipnet by vivo (paths do SVG oficial, recortado e em versão clara para o fundo escuro) -->
+      <svg class="logo" viewBox="140 339 800 402" role="img" aria-label="ipnet by vivo">
+        <g fill="#FFFFFF">
+          <path d="M839.12,651.94c-2.7-1.21-5.44-2.32-8.08-3.63-5.820-2.88-11.6.16-13.92,4.94-4.78,9.830-9.69,19.6-14.56,29.39-2.34,4.71-4.71,9.41-7.23,14.430h0c-.34-.52-.55-.77-.69-1.05-4.01-8.07-8.02-16.15-12.03-24.23-3.12-6.29-6.21-12.59-9.380-18.86-2.58-5.09-7.98-7.06-13.17-4.84-3.16,1.35-6.28,2.77-9.39,4.22-2.97,1.38-4.67,3.75-5.22,6.98-.46,2.7.49,5.01,1.77,7.28,7.82,13.83,15.62,27.67,23.43,41.5,3.54,6.25,7.04,12.53,10.61,18.76,2.33,4.07,5.84,6.2,10.61,6.15,2.47-.02,4.95,0,7.43,0,.96,0,1.89-.11,2.83-.38,3.43-1,5.76-3.22,7.48-6.29,8.33-14.82,16.71-29.61,25.07-44.42,3.060-5.42,6.19-10.81,9.16-16.28,3.02-5.57,1.05-11.09-4.72-13.67"/>
+          <path d="M687.72,652.3c-3.17-1.5-6.39-2.9-9.61-4.3-1.79-.78-3.65-1.06-5.61-.65-3.55.74-5.95,2.81-7.54,6.04-5.58,11.31-11.22,22.58-16.84,33.87-1.59,3.2-3.21,6.4-4.83,9.61h0c-.79-.47-.96-1.21-1.27-1.84-3.57-7.14-7.11-14.29-10.66-21.44-3.4-6.86-6.78-13.74-10.23-20.58-2.5-4.97-7.73-7.09-12.68-5.09-3.47,1.4-6.9,2.94-10.27,4.58-3.72,1.81-5.56,5.96-4.75,10.05.32,1.6,1.1,2.98,1.88,4.37,7.96,14.11,15.93,28.22,23.89,42.33,3.29,5.84,6.56,11.69,9.89,17.51,2.33,4.07,5.79,6.28,10.57,6.23,2.15-.03,4.31-.07,6.47,0,5.17.16,8.81-2.17,11.31-6.61,11.24-19.96,22.52-39.9,33.78-59.85.51-.9.99-1.83,1.33-2.8,1.59-4.6-.4-9.35-4.82-11.43"/>
+          <path d="M723.84,648.44c-3.12-.07-6.24-.08-9.35,0-3.92.09-6.81,1.99-8.75,5.36-1.1,1.92-1.35,4.04-1.35,6.23.01,20.45.01,40.89.01,61.33,0,.64-.01,1.29.04,1.92.47,5.47,4.58,9.5,10.04,9.69,3.27.12,6.55.04,9.82,0,.71-.01,1.44-.12,2.12-.31,4.62-1.29,7.65-5.23,7.66-10.09.02-10.62,0-21.24,0-31.86h.02c0-10.61.03-21.23,0-31.85-.02-5.9-4.37-10.3-10.25-10.42"/>
+          <path d="M719.15,605.91c-9.44.03-16.95,7.690-16.87,17.22.08,9.38,7.66,16.81,17.07,16.75,9.34-.06,16.83-7.68,16.77-17.06h0c-.06-9.37-7.65-16.94-16.97-16.91"/>
+          <path d="M892.49,647.48c-23.81.21-43.05,19.41-43.01,43.25.04,23.97,19.32,43.19,43.31,43.17,23.88-.02,43.34-19.47,43.16-43.36-.2-25.35-21-43.26-43.46-43.06M892.69,707.69h0c-9.41,0-17.08-7.69-17.04-17.07.04-9.34,7.85-17.06,17.17-16.97,9.29.09,16.87,7.71,16.89,16.99.02,9.42-7.6,17.06-17.020,17.05"/>
+          <path d="M568.31,683.36c-1.53,3.92-2.88,7.41-4.25,10.88-4.88,12.39-9.78,24.77-14.66,37.16-.09.22-.17.45-.26.67-2.83,7.5-7.14,8.47-13.38,8.36-.84-.02-1.38-.19-1.35-1.190.04-1.28.04-2.56,0-3.83-.02-.83.34-1.16,1.14-1.1.24.02.48,0,.72,0,4.51-.09,5.37-.67,7.07-4.96,2.27-5.75,2.24-3.52.03-9.2-4.44-11.45-8.99-22.85-13.48-34.28-.28-.72-.8-1.4-.58-2.35,1.96-.32,3.95-.08,5.93-.15.95-.04,1.18.65,1.43,1.32,3.71,9.85,7.78,19.56,10.78,29.67.26.87.15,2.33,1.21,2.39,1.36.07,1.2-1.51,1.46-2.41,2.96-10.04,7.02-19.67,10.69-29.45.39-1.03.9-1.59,2.07-1.54,1.66.07,3.33.02,5.42.02h.01Z"/>
+          <path d="M523.86,694.07c-4.34-12.42-20.32-15.67-29.23-6.03-.11.12-.2.25-.31.36-.32.33-.6.82-1.17.56-.44-.2-.37-.66-.38-1.05-.01-.8,0-1.6,0-2.4,0-6.31,0-12.62,0-18.93,0-1.86-.04-1.87-1.86-1.92-1.04-.03-2.08.04-3.12-.02-1.16-.07-1.88.21-1.7,1.58.07.55,0,1.12,0,1.68v51.27c0,4.87,0,4.83,4.88,4.61,1.2-.06,1.77-.43,1.72-1.68-.06-1.4-.01-2.81-.01-4.4,1.15.24,1.46.73,1.8,1.16,6.83,8.58,24.99,8.16,29.55-6.44,1.92-6.13,1.94-12.3-.17-18.35h-.01ZM516.84,711.66c-2.16,4.96-6.25,7-11.54,6.94-5.23-.06-9.02-2.32-11.19-7.14-1.06-2.35-1.51-4.96-1.46-9.11-.02-1.82.39-4.49,1.56-7,2.24-4.81,6.18-6.97,11.33-6.97s9.2,2.11,11.3,6.98c2.32,5.38,2.34,10.91,0,16.29h0Z"/>
+          <path d="M299.42,519.42c-1.11.18-1.67.78-2.31,1.21-13.2,8.78-27.66,14.19-43.39,16.07-50.32,6-96.97-26.44-109.05-75.73-1.28-5.21-1.96-10.51-2.53-15.83-.52-4.83,3.19-7.71,7.11-7.65,9.43.15,18.87.03,28.3.06,3.96,0,6.33,1.99,6.85,5.9.8,5.97,2.09,11.8,4.65,17.27,8.79,18.8,23.39,30.35,43.86,33.73,30.98,5.11,60.34-16.2,65.64-47.13.5-2.92.79-5.85.87-8.81.69-26.47,10.08-49.38,28.57-68.37,14.93-15.34,33.06-24.88,54.18-28.56,36.28-6.32,71.98,7.68,94.59,35.41.4.49.7,1.08,1.31,1.32,20.49-24.62,46.5-38.14,78.75-38.13,32.24,0,58.23,13.55,78.78,38.25,2.24-2.66,4.43-5.3,6.83-7.76,15.56-15.97,34.33-25.9,56.34-29.39,52.62-8.36,102.94,26.62,113.41,78.71,1.32,6.59,2.02,13.26,1.99,19.99-.02,4.64-.15,9.28.04,13.9.17,4.08-3.05,7.2-7.17,7.19-28.54-.09-57.09-.05-85.63-.05-4.61,0-7.11-2.46-7.12-7.1-.03-9.35-.03-18.7,0-28.05.02-4.64,2.49-7.04,7.15-7.04h45.99c.43-.7,0-1.18-.21-1.66-8.47-18.39-22.51-29.98-42.44-33.82-30.77-5.93-60.16,14.15-66.75,44.29-3.6,16.49.43,31.43,10.46,44.7,9.7,12.83,22.74,20.27,38.76,22.37,1.1.14,2.23.22,3.26.71,2.68,1.27,3.84,3.42,3.83,6.35-.03,8.39,0,16.78,0,25.17,0,1.12,0,2.24,0,3.36-.06,4.43-3,7.21-7.36,6.86-12.22-.96-23.91-3.95-35.02-9.17-4.85-2.28-9.49-4.94-13.92-7.96-.25-.17-.53-.32-.77-.46-.76.38-.44,1.01-.45,1.5-.03,3.36,0,6.71-.02,10.070-.03,4.39-2.61,6.97-7.03,6.99-9.35.02-18.71-.09-28.06.05-3.7.06-7.24-2.46-7.19-7.15.12-11.75.04-23.5.04-35.24,0-17.82.02-35.64,0-53.46-.01-8.62-1.15-17.07-4.76-24.99-8.72-19.15-23.44-30.93-44.21-34.31-30.74-5-59.81,15.88-65.48,46.52-.92,4.97-1,10.01-1.02,15.04,0,2.56.07,5.11.07,7.67v77.68c0,6.09-2.13,8.24-8.16,8.24-8.87,0-17.75-.12-26.62.05-4.35.08-7.74-2.79-7.51-7.6.14-2.91.03-5.84.03-9.16-1.13.75-1.91,1.27-2.69,1.78-13.24,8.71-27.75,13.95-43.47,15.85-1.35.16-2.71.25-4.06.38-4.21.38-7.33-2.35-7.38-6.58-.06-5.11,0-10.23,0-15.34v-12.950c0-4.75,2.05-7.01,6.8-7.55,10.07-1.14,19.22-4.71,27.3-10.78,13.02-9.77,20.84-22.71,23.02-38.9,4.11-30.58-16.55-57.9-45.17-63.84-32.6-6.76-61.84,14.65-68.19,44.07-1.29,5.97-1.59,12-1.38,18.08.02.64,0,1.28,0,1.92v146.96c0,.96.06,1.94-.14,2.86-.63,2.96-3.2,4.91-6.52,4.93-5.52.04-11.03,0-16.55,0-3.92,0-7.84-.13-11.75.03-4.56.19-7.32-3.3-7.3-7.29.11-24.29.06-48.59.06-72.880v-2.83l-.05.02Z"/>
+          <path d="M871.91,382.22v34.76c0,.56.04,1.12,0,1.68-.07.94.36,1.31,1.27,1.26.56-.03,1.12,0,1.68,0h55.88c.64,0,1.28-.03,1.92,0,4.13.23,6.65,2.79,6.67,6.94.04,9.43-.02,18.86.03,28.29.02,4.1-2.76,7.1-7.26,7.08-19.03-.09-38.05-.04-57.08-.03-3.57,0-3.09-.32-3.09,3.04-.02,13.82-.04,27.65,0,41.47.03,10.87,2.73,21.05,8.53,30.25,9.74,15.43,23.75,24.44,41.81,27.06,3.24.47,6.53.69,9.81.47,4.67-.31,7.35,3.25,7.3,7.25-.11,9.27-.02,18.54-.04,27.81-.01,4.55-2.59,7.12-7.12,7.21-45.73.85-85.64-28.33-98.53-72.06-2.08-7.07-3.29-14.29-3.76-21.65-.25-3.91-.28-7.82-.28-11.73v-153.18c0-1.04-.03-2.09.14-3.1.56-3.31,2.95-5.360,6.31-5.4,4-.05,7.99-.01,11.99-.01,5.44,0,10.88.2,16.31-.06,4.58-.22,7.68,2.79,7.59,7.68-.21,11.66-.07,23.33-.07,35v-.03Z"/>
+        </g>
+        <path fill="#9AD951" d="M140.65,376.66c0-4.39-.02-8.78,0-13.17.04-7.13,4.44-12.29,11.47-13.46,2.96-.49,5.71.24,8.27,1.69,4.99,2.84,9.97,5.72,14.95,8.6,3.18,1.84,6.41,3.6,9.51,5.55,4,2.51,6.16,6.16,6.18,10.95.03,4.85-1.96,8.67-6.1,11.23-3.32,2.06-6.75,3.95-10.14,5.9-4.84,2.79-9.66,5.62-14.53,8.350-3.78,2.12-7.77,2.43-11.73.6-5-2.31-7.72-6.32-7.85-11.87-.12-4.79-.02-9.58-.02-14.37h0Z"/>
+      </svg>
+      <div class="brand-sep" aria-hidden="true"></div>
+      <div>
+        <div class="brand-title">NYC Yellow Taxi · Painel de Corridas</div>
+        <div class="brand-sub">Guia visual para montar o Looker Studio</div>
+      </div>
+      <div class="spacer"></div>
+      <button class="btn-formulas" id="openFormulas" type="button"><span class="fx">fx</span> Ver fórmulas do Looker Studio</button>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Páginas do relatório">
+      <button role="tab" id="tab-1" aria-controls="page-1" aria-selected="true" data-tab="1">1. Pulso Executivo</button>
+      <button role="tab" id="tab-2" aria-controls="page-2" aria-selected="false" data-tab="2">2. Ritmo &amp; Mobilidade</button>
+      <button role="tab" id="tab-3" aria-controls="page-3" aria-selected="false" data-tab="3">3. Geografia &amp; Aeroportos</button>
+      <button role="tab" id="tab-4" aria-controls="page-4" aria-selected="false" data-tab="4">4. Qualidade &amp; FinOps</button>
+    </nav>
+  </div>
+</header>
+
+<div class="filters" role="group" aria-label="Filtro global">
+  <div class="filter-group">
+    <span class="filter-label" id="lbl-periodo">Período</span>
+    <div class="seg" role="group" aria-labelledby="lbl-periodo" id="periodo">
+      <button type="button" data-p="2026-08-01" aria-pressed="false">Ago/2026</button>
+      <button type="button" data-p="2026-09-01" aria-pressed="false">Set/2026</button>
+      <button type="button" data-p="ambos" aria-pressed="true">Ambos</button>
+    </div>
+  </div>
+  <span class="scope-note">Vale para as 4 páginas</span>
+</div>
+
+<main>
+  <!-- ====================== PÁGINA 1 ====================== -->
+  <section class="page active" id="page-1" role="tabpanel" aria-labelledby="tab-1">
+    <div class="page-head"><h1>Pulso Executivo</h1><span class="hint">Volume, receita e meios de pagamento das corridas aprovadas</span></div>
+    <div class="grid g5">
+      <div class="card stat accent"><div class="label">Corridas aprovadas</div><div class="value" id="s-corridas"></div><div class="foot" id="s-corridas-f"></div></div>
+      <div class="card stat"><div class="label">Faturamento total</div><div class="value" id="s-fat"></div><div class="foot">soma do valor total cobrado</div></div>
+      <div class="card stat"><div class="label">Ticket médio</div><div class="value" id="s-ticket"></div><div class="foot">por corrida aprovada</div></div>
+      <div class="card stat accent-purple"><div class="label">Adoção Flex Fare</div><div class="value" id="s-flex"></div><div class="foot" id="s-flex-f"></div></div>
+      <div class="card stat"><div class="label">Receita pedágio CBD</div><div class="value" id="s-cbd"></div><div class="foot" id="s-cbd-f"></div></div>
+    </div>
+
+    <div class="grid g-2-1">
+      <div class="card">
+        <div class="card-head"><div class="grow"><h2>Corridas e ticket médio por dia</h2><div class="sub">Dois gráficos alinhados no mesmo eixo de datas (passe o mouse para ver o dia)</div></div><button class="tbl-btn" data-card="diario" aria-pressed="false">Tabela</button></div>
+        <div class="chart" id="c-diario"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div class="grow"><h2>Mix de pagamento</h2><div class="sub">% das corridas aprovadas</div></div><button class="tbl-btn" data-card="mix" aria-pressed="false">Tabela</button></div>
+        <div class="chart" id="c-mix"></div>
+        <div id="c-mix-note" style="margin-top:14px"></div>
+      </div>
+    </div>
+
+    <div class="grid g2">
+      <div class="card stat"><div class="label">Gorjeta média (só cartão)</div><div class="value" id="s-gorjeta"></div><div class="foot">gorjeta ÷ tarifa, nas corridas pagas com cartão de crédito</div></div>
+      <div class="card stat"><div class="label">Média de passageiros</div><div class="value" id="s-pass"></div><div class="foot">só corridas com passageiros informados (o Flex Fare não informa)</div></div>
+    </div>
+  </section>
+
+  <!-- ====================== PÁGINA 2 ====================== -->
+  <section class="page" id="page-2" role="tabpanel" aria-labelledby="tab-2">
+    <div class="page-head"><h1>Ritmo &amp; Mobilidade</h1><span class="hint">Quando a cidade se move e em que velocidade</span></div>
+    <div class="page-filters">
+      <div class="filter-group"><label class="filter-label" for="f-dia">Dia da semana</label>
+        <select class="ctl" id="f-dia"></select></div>
+      <span class="scope-note">Filtro desta página</span>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head"><div class="grow"><h2>Corridas por dia da semana e hora</h2><div class="sub">Mais escuro = mais corridas</div></div><button class="tbl-btn" data-card="heat" aria-pressed="false">Tabela</button></div>
+      <div class="chart" id="c-heat"></div>
+    </div>
+    <div class="grid g-2-1">
+      <div class="card">
+        <div class="card-head"><div class="grow"><h2>Duração e velocidade médias por hora</h2><div class="sub">Dois gráficos alinhados no mesmo eixo de horas</div></div><button class="tbl-btn" data-card="hora" aria-pressed="false">Tabela</button></div>
+        <div class="chart" id="c-hora"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div class="grow"><h2>Top 10 picos: dia × hora</h2><div class="sub">Corridas aprovadas somadas no período</div></div></div>
+        <div id="c-top10h"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ====================== PÁGINA 3 ====================== -->
+  <section class="page" id="page-3" role="tabpanel" aria-labelledby="tab-3">
+    <div class="page-head"><h1>Geografia &amp; Aeroportos</h1><span class="hint">De onde saem e para onde vão as corridas</span></div>
+    <div class="page-filters">
+      <div class="filter-group"><label class="filter-label" for="f-borough">Borough</label><select class="ctl" id="f-borough"></select></div>
+      <div class="filter-group"><label class="filter-label" for="f-classe">Trajeto</label><select class="ctl" id="f-classe"></select></div>
+      <span class="scope-note">Filtros desta página</span>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head"><div class="grow"><h2>Aeroporto × Urbano</h2><div class="sub">Aeroporto = embarque ou desembarque em JFK, LaGuardia ou Newark</div></div></div>
+      <div class="vs" id="c-vs"></div>
+    </div>
+    <div class="grid g2">
+      <div class="card">
+        <div class="card-head"><div class="grow"><h2>Top 10 zonas de destino</h2><div class="sub">Corridas por zona de desembarque</div></div><button class="tbl-btn" data-card="destinos" aria-pressed="false">Tabela</button></div>
+        <div class="chart" id="c-destinos"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div class="grow"><h2>Participação por borough</h2><div class="sub">% das corridas, pelo borough de embarque</div></div><button class="tbl-btn" data-card="borough" aria-pressed="false">Tabela</button></div>
+        <div class="chart" id="c-borough"></div>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head"><div class="grow"><h2>Embarques por borough e zona</h2><div class="sub">Área proporcional às corridas</div></div><button class="tbl-btn" data-card="tree" aria-pressed="false">Tabela</button></div>
+      <div class="chart" id="c-tree"></div>
+    </div>
+  </section>
+
+  <!-- ====================== PÁGINA 4 ====================== -->
+  <section class="page" id="page-4" role="tabpanel" aria-labelledby="tab-4">
+    <div class="page-head"><h1>Qualidade &amp; FinOps</h1><span class="hint">Do arquivo bruto às corridas aprovadas, sem perder nenhuma linha</span></div>
+    <div class="page-filters">
+      <div class="filter-group"><label class="filter-label" for="f-forn">Fornecedor</label><select class="ctl" id="f-forn"></select></div>
+      <span class="scope-note">Filtro desta página</span>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-head"><div class="grow"><h2>Funil Medallion</h2><div class="sub">bronze → deduplicação → quarentena → aprovadas</div></div><button class="tbl-btn" data-card="funil" aria-pressed="false">Tabela</button></div>
+      <div id="c-funil"></div>
+      <div class="chart" id="c-seg" style="margin-top:18px"></div>
+    </div>
+    <div class="grid g2">
+      <div class="card">
+        <div class="card-head"><div class="grow"><h2>% em quarentena por fornecedor</h2><div class="sub">Quarentena ÷ corridas únicas (depois da deduplicação)</div></div><button class="tbl-btn" data-card="vendor" aria-pressed="false">Tabela</button></div>
+        <div class="chart" id="c-vendor"></div>
+        <div id="c-vendor-note" style="margin-top:12px"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div class="grow"><h2>Regras que mais rejeitam</h2><div class="sub">Corridas que quebram cada regra (uma corrida pode quebrar várias)</div></div><button class="tbl-btn" data-card="regras" aria-pressed="false">Tabela</button></div>
+        <div class="chart" id="c-regras"></div>
+        <div id="c-fare" style="margin-top:14px"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p><strong>Sobre os números.</strong> Os totais do período (6,57 mi de corridas aprovadas e 7,21 mi de linhas brutas em 2026-08 + 2026-09) são os informados para a <code>gold</code> de <code>lab-da-academy</code>. O funil e as regras por fornecedor partem da EDA de 2026-09 (<code>docs/dashboard-spec.md</code>), e agosto foi estimado na mesma proporção.</p>
+  <p><strong>Ilustrativos do layout:</strong> a série diária, o perfil por hora, a distribuição por zona e o mix de pagamento foram gerados para este guia, calibrados com as médias da EDA (ticket do aeroporto ≈ US$ 79 e do urbano ≈ US$ 28; Flex Fare ≈ 31%; CBD ≈ 75%). No Looker Studio, os valores reais vêm da <code>gold</code>.</p>
+  <p>Fonte: <code>lab-da-academy.mateus_gold</code> (kpi_diario, pagamentos_mensal, perfil_horario, zonas_mensal, qualidade_mensal). Todas as médias e os percentuais são razão de somas.</p>
+</footer>
+
+<div id="tip" role="tooltip" aria-hidden="true"></div>
+
+<div class="overlay" id="overlay"></div>
+<aside class="drawer" id="drawer" aria-label="Fórmulas do Looker Studio" aria-hidden="true">
+  <div class="drawer-head"><h2>Fórmulas e configuração do Looker Studio</h2><button type="button" id="closeFormulas">Fechar ✕</button></div>
+  <div class="drawer-tabs" role="tablist" id="fx-tabs"></div>
+  <div class="drawer-body" id="fx-body"></div>
+</aside>
+
+<script>
+"use strict";
+/* ============================================================
+   Utilidades
+   ============================================================ */
+const NS = "http://www.w3.org/2000/svg";
+const $ = (s, r = document) => r.querySelector(s);
+function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null) continue;
+    if (k === "style" && typeof v === "object") {
+      for (const [p, pv] of Object.entries(v)) p.startsWith("--") ? e.style.setProperty(p, pv) : (e.style[p] = pv);
+    }
+    else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return e;
+}
+function s(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const sum = (arr, f = (x) => x) => arr.reduce((a, x) => a + f(x), 0);
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+const nf = (d) => new Intl.NumberFormat("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtInt = (v) => nf(0).format(Math.round(v));
+const fmtDec = (v, d = 1) => nf(d).format(v);
+const fmtMi = (v) => v >= 1e6 ? fmtDec(v / 1e6, 2) + " mi" : v >= 1e3 ? fmtDec(v / 1e3, 1) + " mil" : fmtInt(v);
+const fmtUSD = (v, d = 2) => "US$ " + fmtDec(v, d);
+const fmtUSDmi = (v) => "US$ " + fmtMi(v);
+const fmtPct = (v, d = 1) => fmtDec(v, d) + "%";
+const safeDiv = (a, b) => (b ? a / b : 0);
+
+const DTS = ["2026-08-01", "2026-09-01"];
+const MES = { "2026-08-01": "Ago/2026", "2026-09-01": "Set/2026" };
+const DIAS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+const DIAS_CURTO = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+
+/* ============================================================
+   Dados (espelham o grão das tabelas da gold)
+   ============================================================ */
+// Totais mensais: aprovadas somam 6.570.306; linhas da bronze somam 7.210.000.
+const APROV = { "2026-08-01": 3045256, "2026-09-01": 3525050 };
+
+// --- gold.qualidade_mensal: dt × fornecedor -------------------------------
+const REGRAS = [
+  ["distancia", "Distância não positiva"],
+  ["valor", "Valor total não positivo"],
+  ["ordem", "Desembarque antes do embarque"],
+  ["duracao", "Duração fora de 60 s a 3 h"],
+  ["origem", "Origem fora das zonas 1–263"],
+  ["destino", "Destino fora das zonas 1–263"],
+  ["outlier_data_dt", "Data fora do mês do arquivo"],
+  ["gorjeta_negativa", "Gorjeta negativa"],
+  ["distancia_extrema", "Distância acima de 150 mi"],
+  ["velocidade_extrema", "Velocidade acima de 80 mph"],
+  ["valor_extremo", "Valor acima de US$ 1.000"],
+];
+const QUALIDADE = (() => {
+  const sep = {
+    "Creative Mobile Technologies": { vendor_id: 1, linhas_bronze: 930000, duplicatas_removidas: 113500, qtd_quarentena: 28000,
+      r: [15403, 421, 58, 8080, 1316, 4519, 4, 3, 12, 160, 1], fare: 690 },
+    "Curb Mobility": { vendor_id: 2, linhas_bronze: 2898151, duplicatas_removidas: 11594, qtd_quarentena: 150007,
+      r: [128000, 1700, 250, 27000, 3900, 18500, 11, 15, 56, 635, 3], fare: 2814 },
+    "Helix": { vendor_id: 7, linhas_bronze: 47893, duplicatas_removidas: 0, qtd_quarentena: 47893,
+      r: [0, 0, 47893, 47893, 0, 0, 0, 0, 0, 0, 0], fare: 0 },
+  };
+  const ago = {
+    "Creative Mobile Technologies": { linhas_bronze: 800000, duplicatas_removidas: 88000, qtd_quarentena: 24000 },
+    "Curb Mobility": { linhas_bronze: 2489956, duplicatas_removidas: 10000, qtd_quarentena: 122700 },
+    "Helix": { linhas_bronze: 44000, duplicatas_removidas: 0, qtd_quarentena: 44000 },
+  };
+  const rows = [];
+  for (const [nome, v] of Object.entries(sep)) {
+    const row = (dt, base, regras, fare) => {
+      const o = { dt, vendor_id: v.vendor_id, rotulo_fornecedor: nome, ...base };
+      o.qtd_aprovadas = o.linhas_bronze - o.duplicatas_removidas - o.qtd_quarentena;
+      o.linhas_unicas = o.qtd_aprovadas + o.qtd_quarentena;
+      REGRAS.forEach(([k], i) => (o["qtd_falha_" + k] = regras[i]));
+      o.qtd_fare_invalido = fare;
+      return o;
+    };
+    rows.push(row("2026-09-01", { linhas_bronze: v.linhas_bronze, duplicatas_removidas: v.duplicatas_removidas, qtd_quarentena: v.qtd_quarentena }, v.r, v.fare));
+    const fAgo = nome === "Helix" ? null : 0.86;
+    const rAgo = nome === "Helix" ? [0, 0, 44000, 44000, 0, 0, 0, 0, 0, 0, 0] : v.r.map((x) => Math.round(x * fAgo));
+    rows.push(row("2026-08-01", ago[nome], rAgo, nome === "Helix" ? 0 : Math.round(v.fare * 0.87)));
+  }
+  return rows;
+})();
+
+// --- gold.kpi_diario: dt × data_embarque ------------------------------------
+const KPI = (() => {
+  const rnd = mulberry32(2026);
+  const DOW_W = [0.80, 0.90, 1.00, 1.05, 1.10, 1.08, 0.97];
+  const rows = [];
+  for (const dt of DTS) {
+    const [y, m] = dt.split("-").map(Number);
+    const nd = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const dias = [];
+    for (let d = 1; d <= nd; d++) {
+      const date = new Date(Date.UTC(y, m - 1, d));
+      const dow = date.getUTCDay();
+      const iso = date.toISOString().slice(0, 10);
+      let w = DOW_W[dow] * (1 + (rnd() - 0.5) * 0.08);
+      if (iso === "2026-09-07") w *= 0.74;          // Labor Day
+      if (m === 8 && d >= 20) w *= 0.96;            // fim das férias de verão
+      dias.push({ iso, dow, w });
+    }
+    const wsum = sum(dias, (x) => x.w);
+    let acc = 0;
+    dias.forEach((d, i) => {
+      const qtd = i === dias.length - 1 ? APROV[dt] - acc : Math.round(APROV[dt] * d.w / wsum);
+      acc += qtd;
+      const fimDeSemana = d.dow === 0 || d.dow === 6;
+      const flex = (m === 8 ? 0.301 : 0.313) + (rnd() - 0.5) * 0.012 + (fimDeSemana ? 0.008 : 0);
+      const cartao = 0.562 + (rnd() - 0.5) * 0.01;
+      const ticket = (m === 8 ? 32.25 : 32.70) + (fimDeSemana ? 0.9 : 0) + (rnd() - 0.5) * 1.0;
+      const cbd = (m === 8 ? 0.748 : 0.756) - (fimDeSemana ? 0.03 : 0) + (rnd() - 0.5) * 0.02;
+      const aer = 0.088 + (d.dow === 0 ? 0.012 : 0) + (rnd() - 0.5) * 0.01;
+      const qtdCartao = Math.round(qtd * cartao);
+      const fareCartao = qtdCartao * (22.1 + (rnd() - 0.5) * 0.8);
+      const qtdComPass = Math.round(qtd * (1 - flex));
+      const qtdCbd = Math.round(qtd * cbd);
+      rows.push({
+        dt, data_embarque: d.iso, dow: d.dow, qtd_corridas: qtd,
+        soma_total_amount: qtd * ticket,
+        qtd_flex_fare: Math.round(qtd * flex),
+        qtd_corridas_cartao: qtdCartao, soma_fare_cartao: fareCartao,
+        soma_tip_cartao: fareCartao * (0.232 + (rnd() - 0.5) * 0.01),
+        qtd_com_passageiros: qtdComPass,
+        soma_passageiros: qtdComPass * (1.31 + (fimDeSemana ? 0.08 : 0) + (rnd() - 0.5) * 0.03),
+        qtd_cbd: qtdCbd, soma_cbd_congestion_fee: qtdCbd * 0.75,
+        qtd_aeroporto: Math.round(qtd * aer),
+      });
+    });
+  }
+  return rows;
+})();
+
+// --- gold.pagamentos_mensal: dt × rotulo_pagamento ---------------------------
+const PAGAMENTOS = (() => {
+  const rows = [];
+  for (const dt of DTS) {
+    const k = KPI.filter((r) => r.dt === dt);
+    const total = sum(k, (r) => r.qtd_corridas);
+    const flex = sum(k, (r) => r.qtd_flex_fare);
+    const cartao = sum(k, (r) => r.qtd_corridas_cartao);
+    const resto = total - flex - cartao;
+    const dinheiro = Math.round(resto * 0.70), contest = Math.round(resto * 0.16), semCob = Math.round(resto * 0.12);
+    const desconhecido = resto - dinheiro - contest - semCob;
+    [["Cartão de crédito", 1, cartao], ["Flex Fare", 0, flex], ["Dinheiro", 2, dinheiro],
+     ["Contestação", 4, contest], ["Sem cobrança", 3, semCob], ["Desconhecido", 5, desconhecido]]
+      .forEach(([rotulo, pt, q]) => rows.push({ dt, payment_type: pt, rotulo_pagamento: rotulo, qtd_corridas: q }));
+  }
+  return rows;
+})();
+
+// --- gold.perfil_horario: dt × dia_semana × hora (agregado dos dias) --------
+const PERFIL = (() => {
+  const UTIL = [1.0, 0.6, 0.4, 0.3, 0.3, 0.45, 1.3, 2.7, 3.6, 3.8, 3.9, 4.1, 4.4, 4.5, 4.8, 5.0, 5.0, 5.6, 6.3, 6.0, 5.1, 4.6, 4.0, 2.8];
+  const SEX = UTIL.map((v, i) => (i >= 20 ? v * 1.25 : v));
+  const SAB = [3.2, 2.6, 2.0, 1.4, 0.9, 0.6, 0.6, 0.9, 1.6, 2.6, 3.4, 3.9, 4.2, 4.4, 4.5, 4.6, 4.6, 4.8, 5.1, 5.0, 4.6, 4.4, 4.5, 4.2];
+  const DOM = [3.6, 2.9, 2.2, 1.6, 1.0, 0.6, 0.6, 0.8, 1.3, 2.2, 3.0, 3.6, 3.9, 4.0, 4.1, 4.1, 4.0, 4.0, 4.0, 3.7, 3.4, 3.0, 2.5, 1.8];
+  const SEG = UTIL.map((v, i) => (i <= 4 ? v * 0.7 : v));
+  const FORMA = [DOM, SEG, UTIL, UTIL, UTIL, SEX, SAB];
+  const DUR = [14.5, 13.8, 13.4, 14.2, 17.0, 16.0, 15.5, 17.0, 18.5, 18.2, 18.0, 18.6, 19.0, 19.4, 20.4, 21.2, 21.0, 20.4, 19.2, 17.6, 16.4, 16.0, 15.6, 15.2];
+  const DIST = [4.9, 5.1, 5.4, 6.6, 7.4, 7.2, 5.8, 4.6, 4.2, 4.2, 4.4, 4.5, 4.4, 4.5, 4.6, 4.7, 4.6, 4.4, 4.2, 4.2, 4.4, 4.7, 4.9, 5.0];
+  const rnd = mulberry32(77);
+  const rows = [];
+  for (const dt of DTS) {
+    for (let dow = 0; dow < 7; dow++) {
+      const totalDia = sum(KPI.filter((r) => r.dt === dt && r.dow === dow), (r) => r.qtd_corridas);
+      const forma = FORMA[dow];
+      const fsum = sum(forma);
+      const fimDeSemana = dow === 0 || dow === 6;
+      let acc = 0;
+      for (let hora = 0; hora < 24; hora++) {
+        const qtd = hora === 23 ? totalDia - acc : Math.round(totalDia * forma[hora] * (1 + (rnd() - 0.5) * 0.04) / fsum);
+        acc += qtd;
+        const dur = DUR[hora] * (fimDeSemana ? 0.92 : 1) * (1 + (rnd() - 0.5) * 0.03);
+        const dist = DIST[hora] * (fimDeSemana ? 1.05 : 1) * (1 + (rnd() - 0.5) * 0.03);
+        rows.push({ dt, dia_semana: dow + 1, nome_dia_semana: DIAS[dow], hora_embarque: hora,
+          qtd_corridas: qtd, soma_duracao_min: qtd * dur, soma_trip_distance: qtd * dist });
+      }
+    }
+  }
+  // Calibra para as médias da EDA: ~19 min e ~5,1 mi por corrida.
+  const q = sum(rows, (r) => r.qtd_corridas);
+  const kDur = 19.0 / (sum(rows, (r) => r.soma_duracao_min) / q);
+  const kDist = 5.1 / (sum(rows, (r) => r.soma_trip_distance) / q);
+  rows.forEach((r) => { r.soma_duracao_min *= kDur; r.soma_trip_distance *= kDist; });
+  return rows;
+})();
+
+// --- gold.zonas_mensal: dt × papel × zona × classe_trajeto ------------------
+const ZONAS = (() => {
+  // [zona, borough, peso embarque, peso desembarque, é aeroporto, fator de ticket, viés aeroporto]
+  const Z = [
+    ["Upper East Side South", "Manhattan", 4.3, 3.9, 0, 0.82, 0.8],
+    ["Upper East Side North", "Manhattan", 4.0, 4.4, 0, 0.80, 0.7],
+    ["Midtown Center", "Manhattan", 4.1, 3.7, 0, 1.00, 1.5],
+    ["Midtown East", "Manhattan", 3.6, 3.1, 0, 0.98, 1.4],
+    ["Penn Station/Madison Sq West", "Manhattan", 3.4, 2.2, 0, 1.02, 1.6],
+    ["Murray Hill", "Manhattan", 3.0, 3.1, 0, 0.95, 1.2],
+    ["Lincoln Square East", "Manhattan", 3.0, 2.8, 0, 0.92, 1.0],
+    ["Times Sq/Theatre District", "Manhattan", 3.3, 2.6, 0, 1.04, 1.6],
+    ["Upper West Side South", "Manhattan", 2.8, 2.9, 0, 0.88, 0.8],
+    ["Lenox Hill West", "Manhattan", 2.7, 2.6, 0, 0.84, 0.8],
+    ["East Chelsea", "Manhattan", 2.6, 2.6, 0, 0.97, 1.0],
+    ["Clinton East", "Manhattan", 2.4, 2.1, 0, 0.99, 1.1],
+    ["Union Sq", "Manhattan", 2.6, 2.3, 0, 0.98, 1.0],
+    ["Gramercy", "Manhattan", 2.4, 2.3, 0, 0.96, 1.0],
+    ["East Village", "Manhattan", 2.4, 2.5, 0, 1.05, 0.9],
+    ["Midtown North", "Manhattan", 2.4, 2.0, 0, 1.00, 1.3],
+    ["Sutton Place/Turtle Bay North", "Manhattan", 2.0, 2.0, 0, 0.94, 1.1],
+    ["West Village", "Manhattan", 2.3, 2.3, 0, 1.06, 0.9],
+    ["Yorkville West", "Manhattan", 1.8, 2.3, 0, 0.83, 0.7],
+    ["Upper West Side North", "Manhattan", 1.8, 2.3, 0, 0.90, 0.7],
+    ["Demais zonas (Manhattan)", "Manhattan", 31.1, 31.0, 0, 1.08, 1.0],
+    ["JFK Airport", "Queens", 3.0, 1.9, 1, 1.00, 1.0],
+    ["LaGuardia Airport", "Queens", 2.2, 2.2, 1, 0.80, 1.0],
+    ["Long Island City/Hunters Point", "Queens", 0.35, 0.6, 0, 1.15, 1.0],
+    ["Astoria", "Queens", 0.25, 0.6, 0, 1.20, 1.0],
+    ["Demais zonas (Queens)", "Queens", 0.9, 2.0, 0, 1.30, 1.2],
+    ["Williamsburg (North Side)", "Brooklyn", 0.25, 0.8, 0, 1.25, 0.8],
+    ["Downtown Brooklyn/MetroTech", "Brooklyn", 0.2, 0.6, 0, 1.22, 0.8],
+    ["Park Slope", "Brooklyn", 0.15, 0.5, 0, 1.30, 0.8],
+    ["Demais zonas (Brooklyn)", "Brooklyn", 1.4, 3.4, 0, 1.40, 0.8],
+    ["Demais zonas (Bronx)", "Bronx", 0.6, 1.5, 0, 1.45, 0.6],
+    ["Demais zonas (Staten Island)", "Staten Island", 0.02, 0.1, 0, 2.10, 0.5],
+    ["Newark Airport", "EWR", 0.03, 0.2, 1, 1.60, 1.0],
+  ];
+  // Metas da EDA de 2026-09 (aeroporto × urbano).
+  const META = {
+    Aeroporto: { ticket: 79.11, dist: 13.4, dur: 40, gorjeta: 21.1 },
+    Urbano: { ticket: 28.25, dist: 4.3, dur: 17, gorjeta: 23.6 },
+  };
+  // Parcela do volume que é trajeto "Aeroporto" em cada papel, nas zonas não-aeroporto.
+  const AER_URB = { embarque: 0.0345, desembarque: 0.0453 };
+  const rnd = mulberry32(11);
+  const rows = [];
+  for (const dt of DTS) {
+    const T = APROV[dt];
+    for (const papel of ["embarque", "desembarque"]) {
+      const idx = papel === "embarque" ? 2 : 3;
+      const pesos = Z.map((z) => z[idx] * (1 + (rnd() - 0.5) * 0.08));
+      const psum = sum(pesos);
+      const qtds = pesos.map((p) => Math.round(T * p / psum));
+      qtds[20] += T - sum(qtds); // fecha o total no "Demais zonas (Manhattan)"
+      // Volume "Aeroporto" vindo das zonas urbanas, distribuído pelo viés de cada zona.
+      const urbIdx = Z.map((z, i) => (z[4] ? null : i)).filter((i) => i != null);
+      const viesSum = sum(urbIdx, (i) => qtds[i] * Z[i][6]);
+      const aerAlvo = T * AER_URB[papel];
+      Z.forEach((z, i) => {
+        const [zona, borough, , , ehAer, fTicket] = z;
+        const qtdAer = ehAer ? qtds[i] : Math.round(aerAlvo * qtds[i] * z[6] / viesSum);
+        const partes = [["Aeroporto", qtdAer], ["Urbano", qtds[i] - qtdAer]];
+        for (const [classe, q] of partes) {
+          if (q <= 0) continue;
+          const m = META[classe];
+          const f = classe === "Aeroporto" ? (ehAer ? fTicket : 1) : fTicket;
+          const cartao = Math.round(q * 0.56);
+          const fare = cartao * m.ticket * 0.68 * f;
+          rows.push({ dt, papel, zona, borough, eh_aeroporto: !!ehAer, classe_trajeto: classe,
+            qtd_corridas: q, soma_total_amount: q * m.ticket * f,
+            soma_trip_distance: q * m.dist * Math.pow(f, 1.3), soma_duracao_min: q * m.dur * Math.pow(f, 0.9),
+            soma_fare_cartao: fare, soma_tip_cartao: fare * m.gorjeta / 100 * (1 + (rnd() - 0.5) * 0.06) });
+        }
+      });
+    }
+  }
+  // Recalibra cada (dt, papel, classe) para bater exatamente com as médias da EDA.
+  for (const dt of DTS) for (const papel of ["embarque", "desembarque"]) for (const classe of ["Aeroporto", "Urbano"]) {
+    const g = rows.filter((r) => r.dt === dt && r.papel === papel && r.classe_trajeto === classe);
+    const q = sum(g, (r) => r.qtd_corridas); const m = META[classe];
+    const k = (campo, alvo) => alvo / (sum(g, (r) => r[campo]) / q);
+    const kT = k("soma_total_amount", m.ticket), kD = k("soma_trip_distance", m.dist), kM = k("soma_duracao_min", m.dur);
+    const kG = (m.gorjeta / 100) / (sum(g, (r) => r.soma_tip_cartao) / sum(g, (r) => r.soma_fare_cartao));
+    g.forEach((r) => { r.soma_total_amount *= kT; r.soma_trip_distance *= kD; r.soma_duracao_min *= kM; r.soma_tip_cartao *= kG; });
+  }
+  return rows;
+})();
+
+/* ============================================================
+   Estado e filtros
+   ============================================================ */
+const state = { periodo: "ambos", tab: 1, dia: "Todos", borough: "Todos", classe: "Todos", forn: "Todos", tabela: {} };
+const dtsSel = () => (state.periodo === "ambos" ? DTS : [state.periodo]);
+const noPeriodo = (r) => dtsSel().includes(r.dt);
+const periodoTxt = () => (state.periodo === "ambos" ? "Ago + Set/2026" : MES[state.periodo]);
+
+/* ============================================================
+   Tooltip
+   ============================================================ */
+const tip = $("#tip");
+function showTip(x, y, title, linhas) {
+  tip.replaceChildren();
+  if (title) tip.append(h("div", { class: "t", text: title }));
+  for (const l of linhas) {
+    const key = l.color ? h("span", { class: "key" + (l.line ? " line" : ""), style: { background: l.color } }) : null;
+    tip.append(h("div", { class: "r" }, key, h("b", { text: l.v }), h("span", { class: "n", text: l.k })));
+  }
+  tip.style.opacity = "1";
+  const r = tip.getBoundingClientRect();
+  let left = x + 14, top = y + 14;
+  if (left + r.width > innerWidth - 8) left = x - r.width - 14;
+  if (top + r.height > innerHeight - 8) top = y - r.height - 14;
+  tip.style.left = left + "px"; tip.style.top = top + "px";
+}
+const hideTip = () => (tip.style.opacity = "0");
+function tipOn(elm, fn) {
+  elm.addEventListener("pointermove", (e) => { const t = fn(); showTip(e.clientX, e.clientY, t[0], t[1]); });
+  elm.addEventListener("pointerleave", hideTip);
+  elm.addEventListener("focus", () => { const b = elm.getBoundingClientRect(); const t = fn(); showTip(b.right, b.top, t[0], t[1]); });
+  elm.addEventListener("blur", hideTip);
+}
+
+/* ============================================================
+   Componentes de gráfico
+   ============================================================ */
+function niceStep(range, n) {
+  const raw = range / n, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const m = raw / p;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
+}
+function niceScale(min, max, n = 4, zero = true) {
+  if (zero) min = 0;
+  const step = niceStep((max - min) || 1, n);
+  const lo = zero ? 0 : Math.floor(min / step) * step;
+  const hi = Math.ceil(max / step) * step;
+  const ticks = []; for (let v = lo; v <= hi + step / 2; v += step) ticks.push(v);
+  return { lo, hi, ticks };
+}
+// Barra vertical: 4px arredondados no topo, quadrada na base.
+function colPath(x, y, w, hgt, r = 4) {
+  if (hgt <= 0) return "";
+  r = Math.min(r, w / 2, hgt);
+  return `M${x},${y + hgt}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + hgt}Z`;
+}
+
+/* Dois gráficos empilhados com o mesmo eixo X (em vez de eixo Y duplo).
+   top: colunas; bottom: linha. Uma mira vertical única e um tooltip com as duas séries. */
+function pairChart(box, cfg) {
+  box.replaceChildren();
+  const W = Math.max(box.clientWidth, 320);
+  const L = 58, R = 46, T1 = 22, H1 = 150, GAP = 40, H2 = 110, XA = 26;
+  const H = T1 + H1 + GAP + H2 + XA;
+  const n = cfg.x.length, band = (W - L - R) / n;
+  const bw = Math.min(24, Math.max(2, band - 2));
+  const svg = s("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": cfg.aria });
+  const grid = css("--grid"), txt2 = css("--text-2");
+  const T2 = T1 + H1 + GAP;
+
+  // Painel superior (colunas, base zero)
+  const sc1 = niceScale(0, Math.max(...cfg.top.values), 4, true);
+  const y1 = (v) => T1 + H1 - (v - sc1.lo) / (sc1.hi - sc1.lo) * H1;
+  const ax = s("g", { class: "axis" }, svg);
+  sc1.ticks.forEach((t) => { s("line", { x1: L, x2: W - R, y1: y1(t), y2: y1(t), stroke: grid }, ax); s("text", { x: L - 8, y: y1(t) + 4, "text-anchor": "end" }, ax).textContent = cfg.top.axis(t); });
+  s("text", { x: L, y: T1 - 9, fill: txt2, "font-size": 11.5, "font-weight": 600 }, svg).textContent = cfg.top.name;
+  const cols = cfg.top.values.map((v, i) => s("path", { d: colPath(L + i * band + (band - bw) / 2, y1(v), bw, y1(sc1.lo) - y1(v)), fill: cfg.top.color }, svg));
+
+  // Painel inferior (linha, escala ajustada ao intervalo)
+  const vals2 = cfg.bottom.values;
+  const mn = Math.min(...vals2), mx = Math.max(...vals2), pad = (mx - mn) * 0.15 || 1;
+  const sc2 = niceScale(mn - pad, mx + pad, 3, false);
+  const y2 = (v) => T2 + H2 - (v - sc2.lo) / (sc2.hi - sc2.lo) * H2;
+  sc2.ticks.forEach((t) => { s("line", { x1: L, x2: W - R, y1: y2(t), y2: y2(t), stroke: grid }, ax); s("text", { x: L - 8, y: y2(t) + 4, "text-anchor": "end" }, ax).textContent = cfg.bottom.axis(t); });
+  s("text", { x: L, y: T2 - 9, fill: txt2, "font-size": 11.5, "font-weight": 600 }, svg).textContent = cfg.bottom.name;
+  const cx = (i) => L + i * band + band / 2;
+  s("path", { d: vals2.map((v, i) => `${i ? "L" : "M"}${cx(i)},${y2(v)}`).join(""), fill: "none", stroke: cfg.bottom.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+  // Ponto e rótulo no fim da linha
+  const last = n - 1;
+  s("circle", { cx: cx(last), cy: y2(vals2[last]), r: 4, fill: cfg.bottom.color, stroke: "#fff", "stroke-width": 2 }, svg);
+  s("text", { x: cx(last) + 8, y: y2(vals2[last]) + 4, fill: css("--text"), "font-size": 11.5, "font-weight": 600 }, svg).textContent = cfg.bottom.short(vals2[last]);
+
+  // Eixo X
+  cfg.x.forEach((lab, i) => { if (cfg.tick(i)) s("text", { x: cx(i), y: H - 8, "text-anchor": "middle" }, ax).textContent = cfg.tickText(i); });
+  s("line", { x1: L, x2: W - R, y1: y1(0), y2: y1(0), stroke: "#D5D9DF" }, svg);
+
+  // Mira + tooltip
+  const cross = s("line", { y1: T1, y2: T2 + H2, stroke: "#9AA1AA", "stroke-width": 1, opacity: 0 }, svg);
+  const dot = s("circle", { r: 4, fill: cfg.bottom.color, stroke: "#fff", "stroke-width": 2, opacity: 0 }, svg);
+  const hit = s("rect", { x: L, y: T1, width: W - L - R, height: T2 + H2 - T1, fill: "transparent", tabindex: 0 }, svg);
+  let cur = -1;
+  const mostrar = (i, ex, ey) => {
+    if (cur >= 0) cols[cur].setAttribute("fill", cfg.top.color);
+    cur = i;
+    cols[i].setAttribute("fill", cfg.top.hover);
+    cross.setAttribute("x1", cx(i)); cross.setAttribute("x2", cx(i)); cross.setAttribute("opacity", 1);
+    dot.setAttribute("cx", cx(i)); dot.setAttribute("cy", y2(vals2[i])); dot.setAttribute("opacity", 1);
+    showTip(ex, ey, cfg.title(i), [
+      { k: cfg.top.name, v: cfg.top.fmt(cfg.top.values[i]), color: cfg.top.color },
+      { k: cfg.bottom.name, v: cfg.bottom.fmt(vals2[i]), color: cfg.bottom.color, line: true },
+    ]);
+  };
+  const esconder = () => { if (cur >= 0) cols[cur].setAttribute("fill", cfg.top.color); cur = -1; cross.setAttribute("opacity", 0); dot.setAttribute("opacity", 0); hideTip(); };
+  hit.addEventListener("pointermove", (e) => {
+    const r = svg.getBoundingClientRect();
+    const i = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left - L) / band)));
+    mostrar(i, e.clientX, e.clientY);
+  });
+  hit.addEventListener("pointerleave", esconder);
+  hit.addEventListener("blur", esconder);
+  hit.addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    e.preventDefault();
+    const i = Math.max(0, Math.min(n - 1, (cur < 0 ? 0 : cur) + (e.key === "ArrowRight" ? 1 : -1)));
+    const r = svg.getBoundingClientRect(); mostrar(i, r.left + cx(i), r.top + T1);
+  });
+  box.append(svg);
+  box.append(h("div", { class: "legend" },
+    h("span", {}, h("span", { class: "key", style: { background: cfg.top.color } }), cfg.top.name),
+    h("span", {}, h("span", { class: "key line", style: { background: cfg.bottom.color } }), cfg.bottom.name),
+    h("span", { style: { color: css("--text-3") } }, "Use ← → no gráfico para navegar pelo teclado")));
+}
+
+/* Barras horizontais ranqueadas (HTML). items: {name, value, txt, color, tip:[title, linhas]} */
+function hBars(box, items, opts = {}) {
+  box.replaceChildren();
+  const max = (opts.max ?? Math.max(...items.map((i) => i.value), 0)) || 1;
+  const wrap = h("div", { class: "hbars", style: { "--lw": (opts.labelWidth || 170) + "px" } });
+  for (const it of items) {
+    const row = h("div", { class: "hbar", tabindex: 0 },
+      h("div", { class: "name", title: it.name, text: it.name }),
+      h("div", { class: "track" }, h("div", { class: "fill", style: { width: (it.value / max * 100).toFixed(2) + "%", background: it.color } })),
+      h("div", { class: "val", text: it.txt }));
+    if (it.tip) tipOn(row, () => it.tip);
+    wrap.append(row);
+  }
+  if (!items.length) wrap.append(h("div", { class: "scope-note", text: "Sem dados para este filtro." }));
+  box.append(wrap);
+}
+
+/* Mapa de calor (SVG). linhas: dias; colunas: 0–23 h. */
+const RAMPA = ["#F4FBE6", "#DAFF71", "#AED74B", "#82D400", "#4F8F1A", "#315932", "#1A351F"];
+function rampa(t) {
+  t = Math.max(0, Math.min(1, t)) * (RAMPA.length - 1);
+  const i = Math.min(RAMPA.length - 2, Math.floor(t)), f = t - i;
+  const a = RAMPA[i].match(/\w\w/g).map((x) => parseInt(x, 16)), b = RAMPA[i + 1].match(/\w\w/g).map((x) => parseInt(x, 16));
+  return "rgb(" + a.map((v, k) => Math.round(v + (b[k] - v) * f)).join(",") + ")";
+}
+function heatmap(box, linhas, matriz, fmt) {
+  box.replaceChildren();
+  const W = Math.max(box.clientWidth, 520);
+  const L = 44, R = 4, T = 6, XA = 22;
+  const cw = (W - L - R) / 24, ch = Math.min(34, Math.max(22, cw * 0.72));
+  const H = T + linhas.length * ch + XA;
+  const vals = matriz.flat(); const mn = Math.min(...vals), mx = Math.max(...vals);
+  const svg = s("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Mapa de calor de corridas por dia da semana e hora" });
+  const ax = s("g", { class: "axis" }, svg);
+  linhas.forEach((lin, r) => {
+    s("text", { x: L - 8, y: T + r * ch + ch / 2 + 4, "text-anchor": "end" }, ax).textContent = lin.curto;
+    for (let c = 0; c < 24; c++) {
+      const v = matriz[r][c];
+      const cell = s("rect", { x: L + c * cw + 1, y: T + r * ch + 1, width: cw - 2, height: ch - 2, rx: 3, fill: rampa((v - mn) / ((mx - mn) || 1)), tabindex: 0 }, svg);
+      tipOn(cell, () => [`${lin.nome}, ${c}h`, [{ k: "corridas aprovadas", v: fmt(v) }]]);
+      cell.addEventListener("pointerenter", () => cell.setAttribute("stroke", "#111315"));
+      cell.addEventListener("pointerleave", () => cell.removeAttribute("stroke"));
+    }
+  });
+  for (let c = 0; c < 24; c += 3) s("text", { x: L + c * cw + cw / 2, y: H - 6, "text-anchor": "middle" }, ax).textContent = c + "h";
+  box.append(svg);
+  // Legenda da escala
+  const grad = "linear-gradient(90deg," + RAMPA.join(",") + ")";
+  box.append(h("div", { class: "legend", style: { alignItems: "center" } },
+    h("span", { text: fmtMi(mn) }),
+    h("span", { style: { width: "180px", height: "10px", borderRadius: "5px", background: grad } }),
+    h("span", { text: fmtMi(mx) + " corridas por célula" })));
+}
+
+/* Treemap squarificado (2 níveis: borough → zona). */
+function squarify(items, x, y, w, hh) {
+  items = items.filter((i) => i.value > 0).sort((a, b) => b.value - a.value);
+  const out = []; const total = sum(items, (i) => i.value);
+  if (!total || w <= 0 || hh <= 0) return out;
+  const k = (w * hh) / total;
+  let rest = items.map((i) => ({ item: i, a: i.value * k }));
+  let rx = x, ry = y, rw = w, rh = hh;
+  while (rest.length) {
+    const lado = Math.min(rw, rh);
+    const pior = (row) => { const sm = sum(row, (e) => e.a); const mxa = Math.max(...row.map((e) => e.a)), mna = Math.min(...row.map((e) => e.a)); return Math.max(lado * lado * mxa / (sm * sm), (sm * sm) / (lado * lado * mna)); };
+    const row = [rest[0]]; let i = 1;
+    while (i < rest.length && pior([...row, rest[i]]) <= pior(row)) { row.push(rest[i]); i++; }
+    const sm = sum(row, (e) => e.a);
+    if (rw >= rh) { const cw = sm / rh; let cy = ry; row.forEach((e) => { const eh = e.a / cw; out.push({ item: e.item, x: rx, y: cy, w: cw, h: eh }); cy += eh; }); rx += cw; rw -= cw; }
+    else { const chh = sm / rw; let cx = rx; row.forEach((e) => { const ew = e.a / chh; out.push({ item: e.item, x: cx, y: ry, w: ew, h: chh }); cx += ew; }); ry += chh; rh -= chh; }
+    rest = rest.slice(row.length);
+  }
+  return out;
+}
+function treemap(box, grupos, total) {
+  box.replaceChildren();
+  const W = Math.max(box.clientWidth, 480), H = 380;
+  const svg = s("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Treemap de embarques por borough e zona" });
+  const blocos = squarify(grupos.map((g) => ({ ...g, value: sum(g.filhos, (f) => f.value) })), 0, 0, W, H);
+  for (const b of blocos) {
+    const g = b.item; const HEAD = b.h > 60 && b.w > 70 ? 20 : 0;
+    if (HEAD) s("text", { x: b.x + 6, y: b.y + 14, fill: css("--text"), "font-size": 12, "font-weight": 650 }, svg).textContent = b.w > 150 ? `${g.name} · ${fmtPct(g.value / total * 100)}` : g.name;
+    const cells = squarify(g.filhos, b.x + 1, b.y + 1 + HEAD, b.w - 2, b.h - 2 - HEAD);
+    for (const c of cells) {
+      if (c.w < 1 || c.h < 1) continue;
+      const r = s("rect", { x: c.x + 1, y: c.y + 1, width: Math.max(0, c.w - 2), height: Math.max(0, c.h - 2), rx: 4, fill: g.color, tabindex: 0 }, svg);
+      const pct = c.item.value / total * 100;
+      tipOn(r, () => [`${g.name} › ${c.item.name}`, [{ k: "corridas", v: fmtInt(c.item.value) }, { k: "do total", v: fmtPct(pct, 2) }]]);
+      r.addEventListener("pointerenter", () => r.setAttribute("opacity", 0.85));
+      r.addEventListener("pointerleave", () => r.removeAttribute("opacity"));
+      const nome = c.item.name, cor = g.ink;
+      if (c.w > 86 && c.h > 34) {
+        const maxCh = Math.floor((c.w - 12) / 6.6);
+        const t1 = s("text", { x: c.x + 7, y: c.y + 17, fill: cor, "font-size": 11.5, "font-weight": 600, "pointer-events": "none" }, svg);
+        t1.textContent = nome.length > maxCh ? nome.slice(0, maxCh - 1) + "…" : nome;
+        s("text", { x: c.x + 7, y: c.y + 31, fill: cor, "font-size": 11, "pointer-events": "none" }, svg).textContent = fmtPct(pct);
+      }
+    }
+  }
+  box.append(svg);
+  box.append(h("div", { class: "legend" }, ...grupos.filter((g, i, arr) => arr.findIndex((o) => o.legenda === g.legenda) === i)
+    .map((g) => h("span", {}, h("span", { class: "key", style: { background: g.color } }), g.legenda))));
+}
+
+/* Barra segmentada alta (parte-todo): a composição da bronze. */
+function segBar(box, partes) {
+  box.replaceChildren();
+  const total = sum(partes, (p) => p.value);
+  const bar = h("div", { style: { display: "flex", gap: "2px", height: "28px" }, role: "img", "aria-label": partes.map((p) => `${p.name}: ${fmtPct(p.value / total * 100, 2)}`).join("; ") });
+  for (const p of partes) {
+    if (p.value <= 0) continue;
+    const pct = p.value / total * 100;
+    const seg = h("div", { tabindex: 0, style: { flex: `${p.value} 0 0`, background: p.color, borderRadius: "4px", display: "flex", alignItems: "center", paddingLeft: "8px", color: p.ink, fontSize: "12px", fontWeight: 600, minWidth: "3px", whiteSpace: "nowrap", overflow: "visible" } });
+    if (pct > 7) seg.textContent = fmtPct(pct);
+    tipOn(seg, () => [p.name, [{ k: "linhas", v: fmtInt(p.value) }, { k: "da bronze", v: fmtPct(pct, 2) }]]);
+    bar.append(seg);
+  }
+  box.replaceChildren(bar, h("div", { class: "legend" }, ...partes.map((p) =>
+    h("span", {}, h("span", { class: "key", style: { background: p.color } }), `${p.name}${p.value / total * 100 <= 7 ? " · " + fmtPct(p.value / total * 100, 2) : ""}`))));
+}
+
+function tabela(box, cols, linhas) {
+  box.replaceChildren();
+  const t = h("table", { class: "data" });
+  t.append(h("thead", {}, h("tr", {}, ...cols.map((c) => h("th", { class: c.num ? "num" : null, text: c.t })))));
+  const tb = h("tbody");
+  for (const l of linhas) tb.append(h("tr", {}, ...l.map((v, i) => h("td", { class: cols[i].num ? "num" : null, text: v }))));
+  t.append(tb);
+  box.append(h("div", { class: "table-wrap" }, t));
+}
+
+/* ============================================================
+   Página 1: Pulso Executivo
+   ============================================================ */
+const COR = { verde: css("--series-green"), roxo: css("--series-purple"), cinza: css("--muted") };
+function pagina1() {
+  const k = KPI.filter(noPeriodo).filter((r) => r.qtd_corridas > 0);
+  const S = (f) => sum(k, (r) => r[f]);
+  const qtd = S("qtd_corridas");
+  $("#s-corridas").textContent = fmtMi(qtd);
+  $("#s-corridas-f").textContent = `${periodoTxt()} · ${fmtInt(qtd)}`;
+  $("#s-fat").textContent = fmtUSDmi(S("soma_total_amount"));
+  $("#s-ticket").textContent = fmtUSD(safeDiv(S("soma_total_amount"), qtd));
+  const flex = safeDiv(S("qtd_flex_fare"), qtd) * 100;
+  $("#s-flex").textContent = fmtPct(flex);
+  $("#s-flex-f").replaceChildren(flex > 30 ? h("span", { class: "pill", text: "acima de 30% das corridas" }) : document.createTextNode("das corridas aprovadas"));
+  $("#s-cbd").textContent = fmtUSDmi(S("soma_cbd_congestion_fee"));
+  $("#s-cbd-f").textContent = `cobrado em ${fmtPct(safeDiv(S("qtd_cbd"), qtd) * 100)} das corridas`;
+  $("#s-gorjeta").textContent = fmtPct(safeDiv(S("soma_tip_cartao"), S("soma_fare_cartao")) * 100);
+  $("#s-pass").textContent = fmtDec(safeDiv(S("soma_passageiros"), S("qtd_com_passageiros")), 2);
+
+  // Série diária
+  const box = $("#c-diario");
+  const dd = (iso) => iso.slice(8, 10) + "/" + iso.slice(5, 7);
+  if (state.tabela.diario) {
+    tabela(box, [{ t: "Data" }, { t: "Dia" }, { t: "Corridas", num: 1 }, { t: "Ticket médio", num: 1 }],
+      k.map((r) => [dd(r.data_embarque), DIAS_CURTO[r.dow], fmtInt(r.qtd_corridas), fmtUSD(r.soma_total_amount / r.qtd_corridas)]));
+  } else {
+    pairChart(box, {
+      aria: "Corridas aprovadas por dia e ticket médio por dia",
+      x: k.map((r) => r.data_embarque),
+      tick: (i) => k[i].data_embarque.endsWith("-01") || [8, 15, 22].includes(+k[i].data_embarque.slice(8)),
+      tickText: (i) => dd(k[i].data_embarque),
+      title: (i) => `${DIAS[k[i].dow]}, ${dd(k[i].data_embarque)}/2026`,
+      top: { name: "Corridas aprovadas", values: k.map((r) => r.qtd_corridas), color: COR.verde, hover: "#4A7D00", fmt: fmtInt, axis: (t) => (t >= 1000 ? fmtDec(t / 1000, 0) + " mil" : fmtInt(t)) },
+      bottom: { name: "Ticket médio (US$)", values: k.map((r) => r.soma_total_amount / r.qtd_corridas), color: COR.roxo, fmt: (v) => fmtUSD(v), short: (v) => fmtDec(v, 2), axis: (t) => fmtDec(t, 1) },
+    });
+  }
+
+  // Mix de pagamento (4 barras, menores agrupados em Outros)
+  const p = PAGAMENTOS.filter(noPeriodo);
+  const grupo = (r) => (["Cartão de crédito", "Flex Fare", "Dinheiro"].includes(r.rotulo_pagamento) ? r.rotulo_pagamento : "Outros");
+  const tot = sum(p, (r) => r.qtd_corridas);
+  const ordem = ["Cartão de crédito", "Flex Fare", "Dinheiro", "Outros"];
+  const mix = ordem.map((g) => {
+    const q = sum(p.filter((r) => grupo(r) === g), (r) => r.qtd_corridas);
+    return { g, q, pct: q / tot * 100, membros: [...new Set(p.filter((r) => grupo(r) === g).map((r) => r.rotulo_pagamento))] };
+  }).sort((a, b) => b.q - a.q);
+  if (state.tabela.mix) {
+    tabela($("#c-mix"), [{ t: "Grupo" }, { t: "Corridas", num: 1 }, { t: "% corridas", num: 1 }], mix.map((m) => [m.g, fmtInt(m.q), fmtPct(m.pct)]));
+  } else {
+    hBars($("#c-mix"), mix.map((m) => ({
+      name: m.g, value: m.pct, txt: fmtPct(m.pct), color: m.g === "Flex Fare" ? COR.roxo : COR.cinza,
+      tip: [m.g, [{ k: "das corridas", v: fmtPct(m.pct, 2) }, { k: "corridas", v: fmtInt(m.q) }].concat(m.g === "Outros" ? [{ k: "inclui", v: m.membros.join(", ") }] : [])],
+    })), { labelWidth: 130 });
+  }
+  const pf = mix.find((m) => m.g === "Flex Fare").pct;
+  $("#c-mix-note").replaceChildren(h("div", { class: "callout" },
+    h("strong", { text: `Flex Fare: ${fmtPct(pf)} das corridas. ` }),
+    "É o preço fechado na hora do pedido pelo app. Ele não informa passageiros nem RatecodeID, por isso fica fora da média de passageiros."));
+}
+
+/* ============================================================
+   Página 2: Ritmo & Mobilidade
+   ============================================================ */
+function pagina2() {
+  const p = PERFIL.filter(noPeriodo).filter((r) => state.dia === "Todos" || r.nome_dia_semana === state.dia);
+  // Mapa de calor
+  const dias = [...new Set(p.map((r) => r.dia_semana))].sort((a, b) => a - b);
+  const mat = dias.map((d) => Array.from({ length: 24 }, (_, hr) => sum(p.filter((r) => r.dia_semana === d && r.hora_embarque === hr), (r) => r.qtd_corridas)));
+  if (state.tabela.heat) {
+    tabela($("#c-heat"), [{ t: "Dia" }, ...Array.from({ length: 24 }, (_, i) => ({ t: i + "h", num: 1 }))],
+      dias.map((d, i) => [DIAS_CURTO[d - 1], ...mat[i].map((v) => fmtDec(v / 1000, 1))]));
+    $("#c-heat").prepend(h("div", { class: "scope-note", style: { marginBottom: "6px" }, text: "Valores em milhares de corridas" }));
+  } else {
+    heatmap($("#c-heat"), dias.map((d) => ({ curto: DIAS_CURTO[d - 1], nome: DIAS[d - 1] })), mat, fmtInt);
+  }
+  // Duração e velocidade por hora
+  const porHora = Array.from({ length: 24 }, (_, hr) => {
+    const g = p.filter((r) => r.hora_embarque === hr);
+    const q = sum(g, (r) => r.qtd_corridas), dm = sum(g, (r) => r.soma_duracao_min), di = sum(g, (r) => r.soma_trip_distance);
+    return { hr, q, dur: safeDiv(dm, q), vel: safeDiv(di, dm / 60) };
+  });
+  if (state.tabela.hora) {
+    tabela($("#c-hora"), [{ t: "Hora" }, { t: "Corridas", num: 1 }, { t: "Duração média (min)", num: 1 }, { t: "Velocidade média (mph)", num: 1 }],
+      porHora.map((x) => [x.hr + "h", fmtInt(x.q), fmtDec(x.dur), fmtDec(x.vel)]));
+  } else {
+    pairChart($("#c-hora"), {
+      aria: "Duração média por hora e velocidade média por hora",
+      x: porHora.map((x) => x.hr), tick: (i) => i % 3 === 0, tickText: (i) => i + "h", title: (i) => `${i}h – ${i}h59`,
+      top: { name: "Duração média (min)", values: porHora.map((x) => x.dur), color: COR.verde, hover: "#4A7D00", fmt: (v) => fmtDec(v) + " min", axis: (t) => fmtInt(t) },
+      bottom: { name: "Velocidade média (mph)", values: porHora.map((x) => x.vel), color: COR.roxo, fmt: (v) => fmtDec(v) + " mph", short: (v) => fmtDec(v), axis: (t) => fmtInt(t) },
+    });
+  }
+  // Top 10 dia × hora
+  const top = p.reduce((m, r) => { const key = r.dia_semana + "|" + r.hora_embarque; m[key] = (m[key] || 0) + r.qtd_corridas; return m; }, {});
+  const lista = Object.entries(top).map(([key, q]) => { const [d, hr] = key.split("|").map(Number); return { d, hr, q }; }).sort((a, b) => b.q - a.q).slice(0, 10);
+  const mx = lista[0]?.q || 1;
+  const t = h("table", { class: "data" });
+  t.append(h("thead", {}, h("tr", {}, h("th", { text: "#" }), h("th", { text: "Dia" }), h("th", { text: "Hora" }), h("th", { class: "num", text: "Corridas" }), h("th", { text: "" }))));
+  const tb = h("tbody");
+  lista.forEach((x, i) => tb.append(h("tr", {},
+    h("td", { text: i + 1 }), h("td", { text: DIAS[x.d - 1] }), h("td", { text: `${x.hr}h` }), h("td", { class: "num", text: fmtInt(x.q) }),
+    h("td", { style: { width: "34%" } }, h("span", { class: "rank-bar", style: { width: (x.q / mx * 100).toFixed(1) + "%" } })))));
+  t.append(tb);
+  $("#c-top10h").replaceChildren(t);
+}
+
+/* ============================================================
+   Página 3: Geografia & Aeroportos
+   ============================================================ */
+function pagina3() {
+  const z = ZONAS.filter(noPeriodo)
+    .filter((r) => state.borough === "Todos" || r.borough === state.borough)
+    .filter((r) => state.classe === "Todos" || r.classe_trajeto === state.classe);
+  const emb = z.filter((r) => r.papel === "embarque");
+  const des = z.filter((r) => r.papel === "desembarque");
+  const totEmb = sum(emb, (r) => r.qtd_corridas);
+
+  // Comparativo (papel = embarque: cada corrida conta uma vez)
+  const vs = $("#c-vs"); vs.replaceChildren();
+  for (const [classe, cor] of [["Aeroporto", COR.roxo], ["Urbano", COR.verde]]) {
+    const g = emb.filter((r) => r.classe_trajeto === classe);
+    const q = sum(g, (r) => r.qtd_corridas);
+    const met = q ? [
+      [fmtPct(q / totEmb * 100), "do volume"],
+      [fmtUSD(sum(g, (r) => r.soma_total_amount) / q), "ticket médio"],
+      [fmtDec(sum(g, (r) => r.soma_trip_distance) / q) + " mi", "distância média"],
+      [fmtDec(sum(g, (r) => r.soma_duracao_min) / q, 0) + " min", "duração média"],
+      [fmtPct(safeDiv(sum(g, (r) => r.soma_tip_cartao), sum(g, (r) => r.soma_fare_cartao)) * 100), "gorjeta (cartão)"],
+    ] : [["—", "sem corridas neste filtro"]];
+    vs.append(h("div", { class: "vs-col" },
+      h("div", { class: "vs-title" }, h("span", { class: "key", style: { background: cor } }), classe, h("span", { class: "scope-note", text: q ? `· ${fmtMi(q)} corridas` : "" })),
+      h("div", { class: "vs-metrics" }, ...met.map(([v, l]) => h("div", { class: "m" }, h("div", { class: "v", text: v }), h("div", { class: "l", text: l }))))));
+  }
+
+  // Top 10 destinos
+  const agrupa = (rows, chave) => Object.entries(rows.reduce((m, r) => { m[r[chave]] = (m[r[chave]] || 0) + r.qtd_corridas; return m; }, {}));
+  const totDes = sum(des, (r) => r.qtd_corridas);
+  const destinos = agrupa(des.filter((r) => !r.zona.startsWith("Demais")), "zona").sort((a, b) => b[1] - a[1]).slice(0, 10);
+  if (state.tabela.destinos) tabela($("#c-destinos"), [{ t: "Zona de destino" }, { t: "Corridas", num: 1 }, { t: "% desembarques", num: 1 }], destinos.map(([n, q]) => [n, fmtInt(q), fmtPct(q / totDes * 100, 2)]));
+  else hBars($("#c-destinos"), destinos.map(([n, q]) => ({ name: n, value: q, txt: fmtMi(q), color: COR.verde, tip: [n, [{ k: "corridas", v: fmtInt(q) }, { k: "dos desembarques", v: fmtPct(q / totDes * 100, 2) }]] })), { labelWidth: 190 });
+
+  // Participação por borough (embarque)
+  const bor = agrupa(emb, "borough").sort((a, b) => b[1] - a[1]);
+  if (state.tabela.borough) tabela($("#c-borough"), [{ t: "Borough de embarque" }, { t: "Corridas", num: 1 }, { t: "% corridas", num: 1 }], bor.map(([n, q]) => [n, fmtInt(q), fmtPct(q / totEmb * 100, 2)]));
+  else hBars($("#c-borough"), bor.map(([n, q]) => ({ name: n, value: q / totEmb * 100, txt: fmtPct(q / totEmb * 100, q / totEmb < 0.01 ? 2 : 1), color: COR.verde, tip: [n, [{ k: "das corridas", v: fmtPct(q / totEmb * 100, 2) }, { k: "corridas", v: fmtInt(q) }]] })), { max: 100, labelWidth: 120 });
+
+  // Treemap borough → zona (embarque)
+  const corB = (b) => (b === "Manhattan" ? [COR.verde, "#111315", "Manhattan"] : b === "Queens" ? [COR.roxo, "#FFFFFF", "Queens"] : ["#9AA1AA", "#111315", "Demais boroughs"]);
+  const grupos = bor.map(([b]) => { const [color, ink, legenda] = corB(b); return { name: b, color, ink, legenda, filhos: agrupa(emb.filter((r) => r.borough === b), "zona").map(([n, q]) => ({ name: n, value: q })) }; });
+  if (state.tabela.tree) tabela($("#c-tree"), [{ t: "Borough" }, { t: "Zona" }, { t: "Corridas", num: 1 }, { t: "% corridas", num: 1 }],
+    grupos.flatMap((g) => g.filhos.sort((a, b) => b.value - a.value).map((f) => [g.name, f.name, fmtInt(f.value), fmtPct(f.value / totEmb * 100, 2)])));
+  else treemap($("#c-tree"), grupos, totEmb);
+}
+
+/* ============================================================
+   Página 4: Qualidade & FinOps
+   ============================================================ */
+function pagina4() {
+  const q = QUALIDADE.filter(noPeriodo).filter((r) => state.forn === "Todos" || r.rotulo_fornecedor === state.forn);
+  const S = (f) => sum(q, (r) => r[f]);
+  const bronze = S("linhas_bronze"), dup = S("duplicatas_removidas"), quar = S("qtd_quarentena"), aprov = S("qtd_aprovadas");
+  const inv = bronze - aprov - quar - dup;
+
+  const passo = (op, v, label, extra) => h("div", { class: "step" }, h("div", { class: "op", text: op }), h("div", { class: "value", text: fmtInt(v) }), h("div", { class: "label", text: label }), extra || null);
+  const pctB = (v) => h("div", { class: "scope-note", text: `${fmtPct(safeDiv(v, bronze) * 100, 2)} da bronze` });
+  if (state.tabela.funil) {
+    tabela($("#c-funil"), [{ t: "Mês" }, { t: "Fornecedor" }, { t: "Linhas bronze", num: 1 }, { t: "Duplicatas", num: 1 }, { t: "Quarentena", num: 1 }, { t: "Aprovadas", num: 1 }, { t: "Invariante", num: 1 }],
+      q.map((r) => [MES[r.dt], r.rotulo_fornecedor, fmtInt(r.linhas_bronze), fmtInt(r.duplicatas_removidas), fmtInt(r.qtd_quarentena), fmtInt(r.qtd_aprovadas), fmtInt(r.linhas_bronze - r.qtd_aprovadas - r.qtd_quarentena - r.duplicatas_removidas)]));
+    $("#c-seg").replaceChildren();
+  } else {
+    $("#c-funil").replaceChildren(h("div", { class: "funnel" },
+      passo("BRONZE", bronze, "linhas no arquivo"),
+      passo("− DEDUPLICAÇÃO", dup, "duplicatas removidas", pctB(dup)),
+      passo("− QUARENTENA", quar, "corridas rejeitadas", pctB(quar)),
+      passo("= SILVER", aprov, "corridas aprovadas", pctB(aprov)),
+      h("div", { class: "check" }, h("div", { class: "op", text: "CHECK INVARIANTE" }), h("div", { class: "value", text: fmtInt(inv) }),
+        h("span", { class: "pill " + (inv === 0 ? "good" : "bad"), text: inv === 0 ? "✓ fecha: nada se perdeu" : "✕ não fecha" }))));
+    segBar($("#c-seg"), [
+      { name: "Aprovadas", value: aprov, color: COR.verde, ink: "#111315" },
+      { name: "Quarentena", value: quar, color: COR.roxo, ink: "#FFFFFF" },
+      { name: "Duplicatas removidas", value: dup, color: "#9AA1AA", ink: "#111315" },
+    ]);
+  }
+
+  // % quarentena por fornecedor
+  const forn = [...new Set(q.map((r) => r.rotulo_fornecedor))].map((f) => {
+    const g = q.filter((r) => r.rotulo_fornecedor === f);
+    const qu = sum(g, (r) => r.qtd_quarentena), un = sum(g, (r) => r.linhas_unicas);
+    return { f, qu, un, pct: safeDiv(qu, un) * 100 };
+  }).sort((a, b) => b.pct - a.pct);
+  if (state.tabela.vendor) tabela($("#c-vendor"), [{ t: "Fornecedor" }, { t: "Quarentena", num: 1 }, { t: "Corridas únicas", num: 1 }, { t: "% quarentena", num: 1 }], forn.map((x) => [x.f, fmtInt(x.qu), fmtInt(x.un), fmtPct(x.pct)]));
+  else hBars($("#c-vendor"), forn.map((x) => ({ name: x.f, value: x.pct, txt: fmtPct(x.pct), color: x.pct > 50 ? COR.roxo : COR.cinza, tip: [x.f, [{ k: "em quarentena", v: fmtPct(x.pct, 2) }, { k: "corridas em quarentena", v: fmtInt(x.qu) }, { k: "corridas únicas", v: fmtInt(x.un) }]] })), { max: 100, labelWidth: 200 });
+  const helix = forn.find((x) => x.f === "Helix");
+  $("#c-vendor-note").replaceChildren(helix ? h("div", { class: "callout" }, h("strong", { text: `Helix: ${fmtPct(helix.pct, 0)} em quarentena. ` }), "Todas as corridas chegam com o desembarque igual ao embarque, e quebram as regras de ordem e de duração.") : "");
+
+  // Ranking das regras
+  const regras = REGRAS.map(([k, nome]) => ({ k, nome, v: S("qtd_falha_" + k) })).filter((r) => r.v > 0).sort((a, b) => b.v - a.v);
+  const totUn = S("linhas_unicas");
+  if (state.tabela.regras) tabela($("#c-regras"), [{ t: "Regra" }, { t: "Coluna" }, { t: "Corridas", num: 1 }, { t: "% únicas", num: 1 }], REGRAS.map(([k, nome]) => [nome, "qtd_falha_" + k, fmtInt(S("qtd_falha_" + k)), fmtPct(safeDiv(S("qtd_falha_" + k), totUn) * 100, 3)]));
+  else hBars($("#c-regras"), regras.map((r) => ({ name: r.nome, value: r.v, txt: fmtMi(r.v), color: COR.verde, tip: [r.nome, [{ k: "corridas", v: fmtInt(r.v) }, { k: "das corridas únicas", v: fmtPct(safeDiv(r.v, totUn) * 100, 3) }]] })), { labelWidth: 230 });
+  const fare = S("qtd_fare_invalido");
+  $("#c-fare").replaceChildren(h("div", { class: "callout green" },
+    h("strong", { text: `Tarifa inválida: ${fmtInt(fare)} corridas` }), ` (${fmtPct(safeDiv(fare, totUn) * 100, 2)}). É só um indicador (decisão D3-b): a corrida não vai para a quarentena.`));
+}
+
+/* ============================================================
+   Painel de fórmulas
+   ============================================================ */
+const FX = [
+  { aba: "Geral", itens: [
+    { h: "Fontes de dados" },
+    { p: "Crie 5 fontes BigQuery: lab-da-academy › mateus_gold › kpi_diario, pagamentos_mensal, perfil_horario, zonas_mensal e qualidade_mensal. Use as credenciais do proprietário e desligue o cache curto (12 h já basta)." },
+    { h: "Filtro global: Período" },
+    { ul: [
+      "Use um Controle de período (intervalo de datas) e clique com o botão direito → “Tornar nível do relatório”, para valer nas 4 páginas.",
+      "Em cada gráfico, defina Configuração → Dimensão do período = dt (as 5 tabelas são particionadas por dt).",
+      "Período padrão: personalizado de 01/08/2026 a 30/09/2026 (Ambos). Ago = 01/08 a 31/08; Set = 01/09 a 30/09. Como dt é o 1º dia do mês, o filtro pega o mês inteiro.",
+      "Alternativa com exatamente 3 opções: um Controle de lista suspensa sobre dt (tipo Data, formato “Ano e mês”). Mas o controle de período filtra todas as fontes, e a lista só filtra a fonte dela.",
+    ] },
+    { h: "Regra de ouro das médias" },
+    { callout: "A gold só guarda somas e contagens. Toda média ou percentual é SUM(numerador) / SUM(denominador), num campo calculado da fonte. Nunca use AVG() nem “Média” na métrica: com mais de um dia ou mês no filtro, isso vira média de médias." },
+    { ul: [
+      "Percentuais: deixe a fórmula sem × 100 e escolha o tipo Número → Percentual. O Looker já mostra 0,308 como 30,8%.",
+      "Moeda: tipo Moeda → USD.",
+    ] },
+    { h: "Cores (Estilo → Cores de série)" },
+    { ul: [
+      "Série principal (corridas, urbano): #5FA000",
+      "Destaque (ticket, aeroporto, Flex Fare, Helix): #7A1FB8",
+      "Demais categorias: #C3C8D0",
+      "Marca (cabeçalho, títulos, faixas): #82D400 e #660099; texto: #141414; fundo da página: #F4F5F7; cards: #FFFFFF com borda #E3E6EA.",
+    ] },
+    { callout: "Por que não usar #82D400 nas barras? Sobre fundo branco, ele tem só 1,85:1 de contraste: barras finas e linhas somem na projeção. O #5FA000 é da mesma família e passa em contraste e em daltonismo. O verde da marca fica no cabeçalho e nos destaques." },
+  ] },
+  { aba: "1. Pulso", itens: [
+    { h: "Campos calculados na fonte kpi_diario" },
+    { fx: "Corridas aprovadas", tp: "Número", f: "SUM(qtd_corridas)" },
+    { fx: "Faturamento total", tp: "Moeda (USD)", f: "SUM(soma_total_amount)" },
+    { fx: "Ticket médio", tp: "Moeda (USD)", f: "SUM(soma_total_amount) / SUM(qtd_corridas)" },
+    { fx: "Adoção Flex Fare", tp: "Percentual", f: "SUM(qtd_flex_fare) / SUM(qtd_corridas)" },
+    { fx: "Receita pedágio CBD", tp: "Moeda (USD)", f: "SUM(soma_cbd_congestion_fee)" },
+    { fx: "Incidência CBD", tp: "Percentual", f: "SUM(qtd_cbd) / SUM(qtd_corridas)" },
+    { fx: "Gorjeta média (cartão)", tp: "Percentual", f: "SUM(soma_tip_cartao) / SUM(soma_fare_cartao)" },
+    { fx: "Média de passageiros", tp: "Número (2 casas)", f: "SUM(soma_passageiros) / SUM(qtd_com_passageiros)" },
+    { h: "Cartões (5 + 2)" },
+    { ul: [
+      "Visão geral: um Cartão de visão geral por métrica acima. Receita CBD: use “Incidência CBD” num cartão menor logo abaixo, ou no rótulo.",
+      "Para destacar o Flex Fare acima de 30%: Formatação condicional → “Adoção Flex Fare” maior que 0,3 → cor de fundo #F1E6F8.",
+    ] },
+    { h: "Corridas e ticket médio por dia" },
+    { ul: [
+      "Dois gráficos de série temporal, um embaixo do outro, com a mesma largura e a mesma Dimensão = data_embarque (granularidade Data).",
+      "De cima: colunas, Métrica = Corridas aprovadas, cor #5FA000. De baixo: linha, Métrica = Ticket médio, cor #7A1FB8, eixo Y sem começar em zero.",
+      "Nos dois: Filtro → Incluir → qtd_corridas → Maior que → 0. Ordenar por data_embarque crescente. São 61 dias contínuos com Ambos.",
+    ] },
+    { callout: "Por que não um gráfico combinado com eixo duplo? Com dois eixos Y, o cruzamento entre barras e linha depende só da escala escolhida, e a plateia lê uma correlação que não existe. Dois gráficos alinhados mostram o mesmo dia na mesma coluna, sem esse efeito. Se mesmo assim quiser o combinado: Gráfico de combinação, ticket médio no eixo direito." },
+    { h: "Mix de pagamento (fonte pagamentos_mensal)" },
+    { fx: "Grupo de pagamento", tp: "Texto (dimensão)", f: "CASE\n  WHEN rotulo_pagamento IN (\"Cartão de crédito\", \"Flex Fare\", \"Dinheiro\") THEN rotulo_pagamento\n  ELSE \"Outros\"\nEND" },
+    { ul: [
+      "Gráfico de barras horizontais: Dimensão = Grupo de pagamento; Métrica = SUM(qtd_corridas) com Cálculo de comparação → “Porcentagem do total”.",
+      "Ordenar pela métrica (decrescente). Estilo → Cores por valor da dimensão: Flex Fare = #7A1FB8; os demais = #C3C8D0.",
+      "Métricas sem sufixo = só aprovadas. Para a Q3 (todas as corridas), use qtd_corridas_todas.",
+    ] },
+  ] },
+  { aba: "2. Ritmo", itens: [
+    { h: "Campos calculados na fonte perfil_horario" },
+    { fx: "Duração média (min)", tp: "Número (1 casa)", f: "SUM(soma_duracao_min) / SUM(qtd_corridas)" },
+    { fx: "Velocidade média (mph)", tp: "Número (1 casa)", f: "SUM(soma_trip_distance) / (SUM(soma_duracao_min) / 60)" },
+    { fx: "Dia (ordenável)", tp: "Texto (dimensão)", f: "CONCAT(CAST(dia_semana AS TEXT), \" · \", nome_dia_semana)" },
+    { h: "Filtro local" },
+    { p: "Controle de lista suspensa: Dimensão de controle = nome_dia_semana (fonte perfil_horario). Ele fica só nesta página e filtra os gráficos da mesma fonte." },
+    { h: "Mapa de calor" },
+    { ul: [
+      "Tabela dinâmica (pivot) com mapa de calor: Dimensão da linha = Dia (ordenável); Dimensão da coluna = hora_embarque; Métrica = SUM(qtd_corridas).",
+      "Ordenar linhas por Dia (ordenável) crescente: dom → sáb, porque dia_semana 1 = domingo (DAYOFWEEK). Colunas: hora_embarque crescente.",
+      "Estilo → Mapa de calor: cor #5FA000. Desligue os totais de linha e de coluna.",
+    ] },
+    { h: "Duração e velocidade por hora" },
+    { ul: [
+      "Dois gráficos alinhados, como na página 1. Dimensão = hora_embarque, ordenada de forma crescente (0 a 23).",
+      "De cima: colunas com Duração média (min), cor #5FA000. De baixo: linha com Velocidade média (mph), cor #7A1FB8.",
+    ] },
+    { h: "Top 10 dia × hora" },
+    { ul: [
+      "Tabela: Dimensões = nome_dia_semana, hora_embarque; Métrica = SUM(qtd_corridas), ordenada de forma decrescente; Linhas por página = 10.",
+      "Estilo → coluna da métrica como Barra, cor #5FA000.",
+      "O grão da tabela é dt × data_embarque × hora. Somar por dia da semana junta todas as segundas do período, e por isso o “pico” é o do dia da semana, não de uma data.",
+    ] },
+  ] },
+  { aba: "3. Geografia", itens: [
+    { callout: "Atenção: em zonas_mensal, cada corrida aparece duas vezes (papel = embarque e papel = desembarque). Todo gráfico desta página precisa de um filtro em papel, ou o volume dobra." },
+    { h: "Campos calculados na fonte zonas_mensal" },
+    { fx: "Corridas", tp: "Número", f: "SUM(qtd_corridas)" },
+    { fx: "Ticket médio", tp: "Moeda (USD)", f: "SUM(soma_total_amount) / SUM(qtd_corridas)" },
+    { fx: "Distância média (mi)", tp: "Número (1 casa)", f: "SUM(soma_trip_distance) / SUM(qtd_corridas)" },
+    { fx: "Duração média (min)", tp: "Número (0 casas)", f: "SUM(soma_duracao_min) / SUM(qtd_corridas)" },
+    { fx: "Gorjeta (cartão)", tp: "Percentual", f: "SUM(soma_tip_cartao) / SUM(soma_fare_cartao)" },
+    { h: "Filtros do gráfico (crie uma vez e reutilize)" },
+    { fx: "Filtro · Só embarque", tp: "Filtro: Incluir", f: "papel  Igual a (=)  embarque" },
+    { fx: "Filtro · Só desembarque", tp: "Filtro: Incluir", f: "papel  Igual a (=)  desembarque" },
+    { h: "Filtros locais" },
+    { p: "Duas listas suspensas: borough e classe_trajeto (fonte zonas_mensal). O borough se refere à zona da linha. Com “Só embarque”, é o borough de embarque; no Top 10 de destinos, é o borough de desembarque." },
+    { h: "Comparativo Aeroporto × Urbano" },
+    { ul: [
+      "Tabela (ou dois grupos de cartões): Dimensão = classe_trajeto; Métricas = Corridas (com “Porcentagem do total”), Ticket médio, Distância média, Duração média e Gorjeta. Filtro: Só embarque.",
+      "Na EDA de 2026-09: o aeroporto tem ticket de US$ 79,11, 13,4 mi e 40 min; o urbano, US$ 28,25, 4,3 mi e 17 min.",
+    ] },
+    { h: "Top 10 zonas de destino" },
+    { p: "Barras horizontais: Dimensão = zona; Métrica = Corridas; ordenar de forma decrescente; Número de barras = 10; Filtro: Só desembarque; cor #5FA000." },
+    { h: "Participação por borough" },
+    { p: "Barras horizontais: Dimensão = borough; Métrica = Corridas com “Porcentagem do total”; Filtro: Só embarque. Evite pizza: Manhattan tem cerca de 88% e as fatias pequenas somem." },
+    { h: "Treemap" },
+    { p: "Treemap: Dimensões = borough → zona (hierarquia); Métrica = Corridas; Filtro: Só embarque. Cores por borough: Manhattan #5FA000, Queens #7A1FB8, demais #9AA1AA." },
+  ] },
+  { aba: "4. Qualidade", itens: [
+    { h: "Campos calculados na fonte qualidade_mensal" },
+    { fx: "Linhas na bronze", tp: "Número", f: "SUM(linhas_bronze)" },
+    { fx: "Duplicatas removidas", tp: "Número", f: "SUM(duplicatas_removidas)" },
+    { fx: "Em quarentena", tp: "Número", f: "SUM(qtd_quarentena)" },
+    { fx: "Aprovadas", tp: "Número", f: "SUM(qtd_aprovadas)" },
+    { fx: "Check invariante", tp: "Número", f: "SUM(linhas_bronze) - SUM(qtd_aprovadas) - SUM(qtd_quarentena) - SUM(duplicatas_removidas)" },
+    { fx: "% quarentena", tp: "Percentual", f: "SUM(qtd_quarentena) / SUM(linhas_unicas)" },
+    { fx: "Tarifa inválida (indicador)", tp: "Número", f: "SUM(qtd_fare_invalido)" },
+    { ul: [
+      "Check invariante: cartão com Formatação condicional → diferente de 0 → fundo #FBE7E7 e texto #9B1C1C. Com 0, fica verde (#E3F6E6). O ideal é ele estar sempre em 0.",
+      "Filtro local: lista suspensa rotulo_fornecedor.",
+    ] },
+    { h: "% quarentena por fornecedor" },
+    { p: "Barras horizontais: Dimensão = rotulo_fornecedor; Métrica = % quarentena, ordenada de forma decrescente. Cores por valor da dimensão: Helix = #7A1FB8; os demais = #C3C8D0." },
+    { h: "Ranking das regras (UNPIVOT)" },
+    { p: "As regras são 11 colunas qtd_falha_*, e o gráfico de barras precisa de uma dimensão “regra”. Crie uma 6ª fonte com Consulta personalizada no BigQuery. A tabela é pequena: lê poucos KB." },
+    { fx: "Fonte · regras_quarentena", tp: "Consulta personalizada", f: "SELECT dt, rotulo_fornecedor, REPLACE(regra, 'qtd_falha_', '') AS regra, qtd\nFROM `lab-da-academy.mateus_gold.qualidade_mensal`\nUNPIVOT (qtd FOR regra IN (\n  qtd_falha_distancia, qtd_falha_valor, qtd_falha_ordem, qtd_falha_duracao,\n  qtd_falha_origem, qtd_falha_destino, qtd_falha_outlier_data_dt,\n  qtd_falha_gorjeta_negativa, qtd_falha_distancia_extrema,\n  qtd_falha_velocidade_extrema, qtd_falha_valor_extremo\n))" },
+    { ul: [
+      "Barras horizontais: Dimensão = regra; Métrica = SUM(qtd), ordenada de forma decrescente; cor #5FA000.",
+      "Para o controle de período e o de fornecedor filtrarem esta fonte também, use os mesmos nomes de campo (dt, rotulo_fornecedor). Defina dt como Dimensão do período no gráfico.",
+      "Uma corrida pode quebrar várias regras, por isso a soma das barras passa do total em quarentena.",
+    ] },
+  ] },
+];
+
+function montarFormulas() {
+  const tabs = $("#fx-tabs"), body = $("#fx-body");
+  const abrir = (i) => {
+    [...tabs.children].forEach((b, j) => b.setAttribute("aria-selected", String(i === j)));
+    body.replaceChildren();
+    for (const it of FX[i].itens) {
+      if (it.h) body.append(h("h3", { text: it.h }));
+      else if (it.p) body.append(h("p", { text: it.p }));
+      else if (it.callout) body.append(h("div", { class: "callout", text: it.callout }));
+      else if (it.ul) body.append(h("ul", {}, ...it.ul.map((li) => h("li", { text: li }))));
+      else if (it.fx) {
+        const btn = h("button", { class: "copy", type: "button", text: "Copiar" });
+        btn.addEventListener("click", async () => {
+          try { await navigator.clipboard.writeText(it.f); }
+          catch { const ta = h("textarea", { style: { position: "fixed", opacity: 0 } }); ta.value = it.f; document.body.append(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+          btn.textContent = "Copiado ✓"; btn.classList.add("ok");
+          setTimeout(() => { btn.textContent = "Copiar"; btn.classList.remove("ok"); }, 1400);
+        });
+        body.append(h("div", { class: "fx-item" }, h("div", { class: "fx-top" }, h("span", { class: "nm", text: it.fx }), h("span", { class: "tp", text: it.tp }), btn), h("pre", { text: it.f })));
+      }
+    }
+    body.scrollTop = 0;
+  };
+  FX.forEach((sec, i) => tabs.append(h("button", { role: "tab", type: "button", "aria-selected": "false", text: sec.aba, onclick: () => abrir(i) })));
+  return abrir;
+}
+const abrirAbaFx = montarFormulas();
+function toggleDrawer(abrir) {
+  $("#drawer").classList.toggle("open", abrir); $("#overlay").classList.toggle("open", abrir);
+  $("#drawer").setAttribute("aria-hidden", String(!abrir));
+  if (abrir) { abrirAbaFx(state.tab); $("#closeFormulas").focus(); } else $("#openFormulas").focus();
+}
+$("#openFormulas").addEventListener("click", () => toggleDrawer(true));
+$("#closeFormulas").addEventListener("click", () => toggleDrawer(false));
+$("#overlay").addEventListener("click", () => toggleDrawer(false));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("#drawer").classList.contains("open")) toggleDrawer(false); });
+
+/* ============================================================
+   Ligação dos controles
+   ============================================================ */
+const PAGINAS = { 1: pagina1, 2: pagina2, 3: pagina3, 4: pagina4 };
+const render = () => PAGINAS[state.tab]();
+
+document.querySelectorAll("nav.tabs button").forEach((b) => b.addEventListener("click", () => {
+  state.tab = +b.dataset.tab;
+  document.querySelectorAll("nav.tabs button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+  document.querySelectorAll("section.page").forEach((p) => p.classList.toggle("active", p.id === "page-" + state.tab));
+  render();
+}));
+document.querySelectorAll("#periodo button").forEach((b) => b.addEventListener("click", () => {
+  state.periodo = b.dataset.p;
+  document.querySelectorAll("#periodo button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  render();
+}));
+document.querySelectorAll(".tbl-btn").forEach((b) => b.addEventListener("click", () => {
+  const k = b.dataset.card; state.tabela[k] = !state.tabela[k];
+  b.setAttribute("aria-pressed", String(state.tabela[k])); b.textContent = state.tabela[k] ? "Gráfico" : "Tabela";
+  render();
+}));
+function popular(sel, opcoes, chave) {
+  const e = $(sel);
+  ["Todos", ...opcoes].forEach((o) => e.append(h("option", { value: o, text: o === "Todos" ? "Todos" : o })));
+  e.addEventListener("change", () => { state[chave] = e.value; render(); });
+}
+popular("#f-dia", DIAS, "dia");
+popular("#f-borough", ["Manhattan", "Queens", "Brooklyn", "Bronx", "Staten Island", "EWR"], "borough");
+popular("#f-classe", ["Aeroporto", "Urbano"], "classe");
+popular("#f-forn", ["Creative Mobile Technologies", "Curb Mobility", "Helix"], "forn");
+
+let rz; addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(render, 120); });
+render();
+</script>
+</body>
+</html>
