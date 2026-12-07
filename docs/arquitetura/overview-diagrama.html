@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arquitetura · NYC Yellow Taxi (overview)</title>
+<style>
+  /* Overview da arquitetura V2 em produção (lab-da-academy). Fontes: docs/arquitetura.md,
+     scheduling/pipeline.yaml, scheduling/workflow.sh, docs/requisicao-iam-corporativo.md,
+     docs/handoff-apresentacao.md e memoria/estado.md. Cores: mesma família do guia do dashboard
+     (#5FA000 e #7A1FB8 validados para contraste e daltonismo). */
+  :root {
+    --header: #111315; --bg: #F4F5F7; --surface: #FFFFFF; --border: #E3E6EA; --grid: #ECEEF1;
+    --text: #191B1F; --text-2: #5B6270; --text-3: #8A909B;
+    --brand-green: #82D400; --brand-purple: #660099;
+    --dados: #5FA000; --controle: #7A1FB8; --externo: #9AA1AA; --transversal: #5B6270;
+    font-family: "Segoe UI", Inter, system-ui, -apple-system, Roboto, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.45; }
+  header { background: var(--header); color: #fff; }
+  .wrap { max-width: 1480px; margin: 0 auto; padding: 0 28px; }
+  header .wrap { padding-top: 22px; padding-bottom: 20px; display: flex; gap: 18px; align-items: flex-end; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 21px; font-weight: 600; }
+  header p { margin: 4px 0 0; color: #A9AFB8; font-size: 13px; }
+  header .tag { border: 1px solid #3A3F46; border-radius: 999px; padding: 4px 12px; font-size: 12px; color: #C9CED6; }
+  header .tag b { color: var(--brand-green); font-weight: 600; }
+  header .grow { flex: 1; }
+
+  main.wrap { padding-top: 20px; padding-bottom: 28px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 12.5px; color: var(--text-2); margin: 0 0 12px; align-items: center; }
+  .legend span { display: inline-flex; gap: 7px; align-items: center; }
+  .sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .ln { width: 22px; height: 2px; display: inline-block; position: relative; }
+  .ln::after { content: ""; position: absolute; right: -2px; top: -3px; border-left: 6px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; }
+  .hint { margin-left: auto; color: var(--text-3); }
+
+  .diagram { width: 100%; overflow-x: auto; }
+  .diagram svg { display: block; width: 100%; min-width: 1100px; height: auto; }
+  svg text { font-family: inherit; }
+  .node { cursor: pointer; outline: none; }
+  .node rect.box { fill: #fff; stroke: var(--border); stroke-width: 1; transition: stroke .1s; }
+  .node:hover rect.box, .node:focus rect.box, .node.sel rect.box { stroke: #111315; stroke-width: 1.5; }
+  .dim .node:not(.on) { opacity: .28; }
+  .dim .edge:not(.on) { opacity: .15; }
+  .edge path { fill: none; stroke-width: 2; stroke-linejoin: round; }
+  .edge text, .band-label { font-size: 11px; fill: var(--text-2); }
+  .edge text { paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+  .t-title { font-size: 14px; font-weight: 650; fill: var(--text); }
+  .t-res { font-size: 11px; fill: var(--text-3); font-family: Consolas, "Cascadia Mono", monospace; }
+  .t-desc { font-size: 11.5px; fill: var(--text-2); }
+  .badge { font-size: 10.5px; font-weight: 600; }
+
+  .grid2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+  .card h2 { font-size: 15px; margin: 0 0 4px; font-weight: 650; }
+  .card .sub { font-size: 12.5px; color: var(--text-2); margin-bottom: 10px; }
+  #detalhe .cat { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+  #detalhe h3 { margin: 6px 0 2px; font-size: 17px; }
+  #detalhe .res { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; color: var(--text-2); }
+  #detalhe ul { padding-left: 18px; margin: 10px 0 0; }
+  #detalhe li { margin: 4px 0; font-size: 13.5px; }
+  ol.fluxo { margin: 0; padding: 0; list-style: none; counter-reset: p; }
+  ol.fluxo li { counter-increment: p; position: relative; padding: 7px 8px 7px 38px; border-radius: 8px; cursor: pointer; font-size: 13.5px; }
+  ol.fluxo li::before { content: counter(p); position: absolute; left: 8px; top: 7px; width: 21px; height: 21px; border-radius: 50%; background: var(--header); color: #fff; font-size: 11.5px; font-weight: 700; display: grid; place-items: center; }
+  ol.fluxo li:hover, ol.fluxo li:focus-visible, ol.fluxo li.sel { background: #F3F4F6; outline: none; }
+  ol.fluxo li small { display: block; color: var(--text-2); font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; color: var(--text-2); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  td code, li code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; background: #F1F2F4; padding: 1px 5px; border-radius: 4px; }
+  details { margin-top: 16px; }
+  details summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+  .t-link { font-size: 11px; font-weight: 600; fill: var(--controle); }
+  #detalhe a { color: var(--controle); font-weight: 600; }
+
+  /* Painel de aprofundamento (Workflows; depois Dataform) */
+  .modal-fundo { position: fixed; inset: 0; background: rgba(17,19,21,.55); z-index: 50; display: none; padding: 3vh 3vw; overflow-y: auto; }
+  .modal-fundo.aberto { display: block; }
+  .modal { background: var(--surface); border-radius: 16px; max-width: 1180px; margin: 0 auto; box-shadow: 0 18px 48px rgba(17,19,21,.3); overflow: hidden; }
+  .modal-topo { background: var(--header); color: #fff; padding: 16px 22px; display: flex; gap: 14px; align-items: center; }
+  .modal-topo h2 { margin: 0; font-size: 17px; font-weight: 600; }
+  .modal-topo p { margin: 2px 0 0; color: #A9AFB8; font-size: 12.5px; }
+  .modal-topo .grow { flex: 1; }
+  .modal-topo button { background: none; border: 1px solid #3A3F46; color: #E6E8EC; border-radius: 999px; padding: 6px 14px; cursor: pointer; font: inherit; font-size: 13px; }
+  .modal-topo button:hover, .modal-topo button:focus-visible { border-color: var(--brand-green); outline: none; }
+  .modal-corpo { padding: 14px 22px 22px; }
+  .modal-corpo svg { display: block; width: 100%; height: auto; }
+  .f-txt { font-size: 13px; fill: var(--text); }
+  .f-txt.b { font-weight: 650; }
+  .f-sub { font-size: 11.5px; fill: var(--text-2); }
+  .f-rot { font-size: 11.5px; fill: var(--text-2); font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 5px; stroke-linejoin: round; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>NYC Yellow Taxi · Arquitetura geral do pipeline</h1>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="card">
+    <div class="legend" aria-label="Legenda">
+      <span><i class="sw" style="background:var(--controle)"></i>Orquestração</span>
+      <span><i class="sw" style="background:var(--dados)"></i>Dados: ingestão, armazenamento e transformação</span>
+      <span><i class="sw" style="background:var(--externo)"></i>Fonte externa e consumo</span>
+      <span><i class="sw" style="background:var(--transversal)"></i>Transversal</span>
+      <span style="color:var(--controle)"><i class="ln" style="background:var(--controle)"></i><span style="color:var(--text-2)">comando (quem dispara)</span></span>
+      <span style="color:var(--dados)"><i class="ln" style="background:var(--dados)"></i><span style="color:var(--text-2)">dado (por onde ele passa)</span></span>
+      <span class="hint">Clique num componente ou num passo do fluxo</span>
+    </div>
+    <div class="diagram"><svg id="svg" viewBox="0 0 1460 840" role="img" aria-label="Diagrama da arquitetura do pipeline"></svg></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card" id="detalhe" aria-live="polite"></div>
+    <div class="card">
+      <h2>Uma execução, passo a passo</h2>
+      <div class="sub">O Workflow é o dono do período: nada roda sem ele decidir quais meses processar</div>
+      <ol class="fluxo" id="fluxo"></ol>
+    </div>
+  </div>
+
+  <details class="card">
+    <summary>Todos os componentes em tabela</summary>
+    <div id="tabela" style="margin-top:10px"></div>
+  </details>
+</main>
+
+<script>
+"use strict";
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("svg");
+const COR = { controle: "#7A1FB8", dados: "#5FA000", externo: "#9AA1AA", transversal: "#5B6270" };
+const CAT = { controle: "Orquestração", dados: "Dados", externo: "Fonte externa e consumo", transversal: "Transversal" };
+function s(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) if (attrs[k] != null) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+function h(tag, attrs = {}, ...kids) { const e = document.createElement(tag); for (const k in attrs) { if (k === "text") e.textContent = attrs[k]; else e.setAttribute(k, attrs[k]); } kids.flat().forEach((k) => k != null && e.append(k)); return e; }
+
+/* ---------------- Componentes ---------------- */
+const N = {
+  sched: { cat: "controle", x: 50, y: 82, w: 250, h: 108, t: "Cloud Scheduler", r: "mateus-pipeline-yellow-cron",
+    d: ["Segunda, 6h (São Paulo)", "envia {} ao Workflow"], badge: "pausado",
+    det: ["Cron <code>0 6 * * 1</code> no fuso <code>America/Sao_Paulo</code>.", "Autentica com token OAuth da <code>sa-scheduler-mateus</code>: a API de execuções do Workflows recusa OIDC (401).", "Corpo <code>{\"argument\": \"{}\"}</code>: o mapa vazio liga o modo agendado.", "Está pausado até a apresentação; os testes usam a execução manual."] },
+  wf: { cat: "controle", x: 430, y: 72, w: 360, h: 128, t: "Cloud Workflows", r: "mateus-pipeline-yellow", atalho: "⤢ ver o fluxo de decisão",
+    d: ["Decide o período, executa o job e o Dataform", "catch-up pelo watermark.json (até 6 meses)", "só avança o watermark no fim · LOG_NONE"],
+    det: ["<b>Modo agendado <code>{}</code>:</b> lê o watermark, confere na TLC com <code>HEAD</code> até 6 meses novos e, se não houver nenhum, encerra em <code>SUCCEEDED</code> com 0 s de container e 0 B no BigQuery.", "<b>Modo manual <code>{\"inicio\", \"fim\"}</code>:</b> backfill de até 12 meses por execução, bloqueia antes de 2011-01 e não toca no watermark.", "Espera o job com polling em <code>jobs.executions.get</code>; se o job falhar, o Dataform não roda.", "Compila o Dataform passando <code>data_inicio</code> e <code>data_fim</code> e acompanha a invocação até <code>SUCCEEDED</code>.", "Roda sob a <code>sa-workflows-mateus</code>: <code>run.jobsExecutorWithOverrides</code> + <code>run.viewer</code> no Job, <code>dataform.editor</code> no repositório e <code>actAs</code> sobre a <code>sa-ingestao-mateus</code> e a <code>sa-dataform-mateus</code>.", "Em produção está com <code>--call-log-level=log-none</code> e o sub-workflow <code>log_noop</code> no lugar das 5 chamadas <code>sys.log</code>: falta <code>roles/logging.logWriter</code>, a única permissão pendente. O histórico de execuções e o resultado final continuam visíveis."] },
+  wm: { cat: "controle", x: 960, y: 82, w: 280, h: 108, t: "Watermark", r: "estado-scheduler/watermark.json",
+    d: ["Último mês processado", "(workspace do repositório Dataform)"],
+    det: ["Guarda <code>{\"ultimo_mes\": \"AAAA-MM\"}</code> num workspace do próprio repositório Dataform: não precisa de banco nem de bucket extra.", "Só é gravado depois do Dataform em <code>SUCCEEDED</code> (commit em duas fases): uma falha faz a próxima execução tentar o mesmo lote.", "Sem o arquivo, vale o <code>WATERMARK_INICIAL</code> (<code>2026-09</code> em produção). Sem o workspace, o Workflow o cria (um 409 concorrente conta como sucesso).", "Só o modo agendado lê e grava: o backfill manual não toca no watermark.", "É volátil: um \"discard changes\" no workspace volta o ponteiro ao valor inicial."] },
+
+  tlc: { cat: "externo", x: 30, y: 372, w: 190, h: 118, t: "TLC (NYC)", r: "CloudFront público",
+    d: ["Parquet mensal", "+ taxi_zone_lookup.csv"],
+    det: ["Fonte oficial dos dados Yellow Taxi, publicada com cerca de 2 meses de atraso.", "Responde 403 tanto para rate limit quanto para arquivo inexistente: por isso há retry com backoff antes de concluir \"ainda não publicado\".", "Três eras de schema; de 2011 em diante há <code>LocationID</code>, e 2009–2010 (legado, V3) só têm latitude e longitude."] },
+  job: { cat: "dados", x: 262, y: 372, w: 210, h: 118, t: "Cloud Run Job", r: "mateus-ingestao-yellow",
+    d: ["Python 3.12: só ingere", "cópia fiel, sem ler o parquet"],
+    det: ["Dependências de produção: <code>httpx</code> e <code>google-cloud-storage</code> (sem pyarrow).", "Confere cada mês com <code>HEAD</code> antes de baixar; no período manual, um mês ausente faz o job sair com exit 1 antes de baixar qualquer coisa.", "Download em streaming, em blocos de 1 MiB, direto para o bucket.", "Idempotente: um mês que já está no bucket é pulado.", "Logs JSON no stdout (Cloud Logging). Roda sob a <code>sa-ingestao-mateus</code>, com a imagem <code>:v1</code> no Artifact Registry <code>mateus-docker</code>."] },
+  gcs: { cat: "dados", x: 514, y: 372, w: 210, h: 118, t: "Cloud Storage", r: "lab-da-academy-mateus-raw",
+    d: ["raw/yellow/dt=AAAA-MM-01/", "arquivo da TLC sem alteração"],
+    det: ["Fonte da verdade: o parquet fica byte a byte como a TLC publica. Uma coluna nova continua disponível aqui sem reingerir.", "<code>dt=AAAA-MM-01</code> é uma data completa, para a coluna hive virar DATE no <code>LOAD DATA</code>.", "<code>raw/misc/taxi_zone_lookup.csv</code>: as 265 zonas.", "<code>raw/yellow_legacy/</code> fica reservado para 2009–2010 (V3), com outro schema."] },
+
+  bronze: { cat: "dados", x: 806, y: 372, w: 140, h: 118, t: "bronze", r: "mateus_bronze",
+    d: ["21 colunas", "+ schema drift", "por dt"],
+    det: ["Uma stored procedure carrega um mês por vez: <code>LOAD DATA</code> numa staging e <code>INSERT ... SAFE_CAST</code> no schema canônico.", "Contrato híbrido: 11 colunas críticas (falta uma → <code>RAISE</code> e nada segue) e 10 opcionais (viram NULL entre eras).", "Tudo registrado em <code>mateus_bronze.auditoria_schema_drift</code> (<code>dt</code>, <code>status</code>, colunas faltantes e extras): falta de crítica vira <code>ERRO_COLUNA_CRITICA</code>; coluna fora do contrato vira <code>AVISO_COLUNA_EXTRA</code>, e a carga continua.", "Particionada por <code>dt</code>; toda leitura filtra a partição."] },
+  silver: { cat: "dados", x: 962, y: 372, w: 140, h: 118, t: "silver", r: "mateus_silver",
+    d: ["_stg_classificado", "dedup Q5, 11 regras", "quarentena"],
+    det: ["V2: <code>_stg_classificado</code> lê a bronze uma única vez por execução (só as 11 críticas + <code>cbd_congestion_fee</code>), deduplica e calcula os motivos; as outras tabelas da silver leem só dela. Expira em 1 h.", "Deduplica pela regra da Q5, mantendo a linha de maior <code>total_amount</code>.", "11 regras de qualidade: quem falha vai para <code>yellow_viagens_quarentena</code> com os motivos. Nada é descartado em silêncio.", "Também gera <code>auditoria_deduplicacao</code> e <code>dim_zonas</code>.", "Invariante por <code>dt</code>: linhas da bronze = aprovadas + quarentena + duplicatas removidas."] },
+  gold: { cat: "dados", x: 1118, y: 372, w: 140, h: 118, t: "gold", r: "mateus_gold",
+    d: ["5 tabelas", "só somas e", "contagens"],
+    det: ["<code>kpi_diario</code>, <code>pagamentos_mensal</code>, <code>perfil_horario</code>, <code>zonas_mensal</code> e <code>qualidade_mensal</code>.", "Guarda só colunas aditivas: médias e percentuais são razão de somas no Looker Studio, sem média de médias.", "Medallion estrito: lê só a silver.", "Incremental por <code>dt</code> e <code>protected</code>: um full refresh não apaga o histórico."] },
+  looker: { cat: "externo", x: 1300, y: 372, w: 140, h: 118, t: "Looker Studio", r: "4 páginas", atalho: "↗ abrir",
+    d: ["lê só a gold", "dt = período"],
+    det: ['<a href="https://datastudio.google.com/u/0/reporting/fd2f9128-dba2-48f7-a6c7-fa4f15e38221/page/p_g6a28d5x9d/edit" target="_blank" rel="noopener">Abrir o relatório no Looker Studio ↗</a>', "Páginas: Pulso executivo, Ritmo e mobilidade, Geografia e aeroportos, Qualidade e FinOps.", "<code>dt</code> é a dimensão de período em todos os gráficos.", "Em <code>zonas_mensal</code>, todo gráfico filtra <code>papel</code>, senão a corrida conta duas vezes."] },
+
+  assert: { cat: "transversal", x: 50, y: 664, w: 300, h: 120, t: "9 assertions de qualidade", r: "Dataform",
+    d: ["3 na silver e 6 na gold, filtradas por dt", "uma falha bloqueia a camada seguinte"],
+    det: ["Silver: o invariante da contagem, a unicidade da chave da Q5 e motivos não vazios na quarentena.", "Gold: uma assertion de regras por tabela e a <code>gold_reconciliacao</code> (as 5 tabelas contam as mesmas corridas).", "<code>dependOnDependencyAssertions</code>: a gold não atualiza se a silver falhar.", "Sempre filtradas pela janela <code>dt</code>, para não varrer a tabela inteira."] },
+  iam: { cat: "transversal", x: 380, y: 664, w: 300, h: 120, t: "IAM mínimo", r: "5 service accounts + Dataform Service Agent",
+    d: ["scheduler → workflows → ingestão e dataform", "cloudbuild só no build · zero chave JSON"],
+    det: ["<code>sa-scheduler-mateus</code> só pode disparar o Workflow.", "<code>sa-workflows-mateus</code>: executar o job com override, <code>dataform.editor</code> no repositório e <code>actAs</code> sobre a ingestão e o Dataform.", "<code>sa-ingestao-mateus</code> só escreve no bucket; não acessa o BigQuery.", "<code>sa-dataform-mateus</code> lê o bucket e escreve nos datasets <code>mateus_*</code>.", "Dataform Service Agent (<code>service-&lt;NUM&gt;@gcp-sa-dataform</code>): só personifica a <code>sa-dataform-mateus</code> (strict act-as).", "<code>sa-cloudbuild-mateus</code>: lê o bucket de fontes do build e publica a imagem no Artifact Registry. Não toca no bucket de dados (por isso não usa <code>run.builder</code>).", "Nenhuma chave JSON: no local, o ADC usa impersonation. Detalhes em <code>docs/iam.md</code>."] },
+  log: { cat: "transversal", x: 710, y: 664, w: 300, h: 120, t: "Observabilidade", r: "Cloud Logging",
+    d: ["logs JSON do job e do Dataform", "Workflow em LOG_NONE (log_noop)"],
+    det: ["O job escreve JSON no stdout, com o resumo final: <code>gravados</code>, <code>ja_existiam</code>, <code>nao_publicados</code> e <code>falhas</code>.", "O Dataform registra cada ação e o <code>failureReason</code> das que falham; o Workflow repassa esse motivo no erro.", "O Workflow está com <code>LOG_NONE</code> e <code>log_noop</code> até o Admin conceder <code>roles/logging.logWriter</code>. Com o papel: trocar <code>log_noop</code> por <code>sys.log</code> e voltar a <code>log-errors-only</code>."] },
+  finops: { cat: "transversal", x: 1040, y: 664, w: 400, h: 120, t: "CI/CD e custo", r: "GitHub Actions · Cloud Build · Artifact Registry",
+    d: ["CI: ruff + pytest a cada PR, sem credencial da GCP", "CD: Cloud Build → imagem em mateus-docker → Job", "custo: partição dt, curto-circuito em 0 B"],
+    det: ["CI roda <code>uv sync --locked</code>, <code>ruff</code> e <code>pytest</code>. Os testes nunca tocam a GCP: os clients são injetados e o Workflow tem um emulador local.", "Build: o Cloud Build, sob a <code>sa-cloudbuild-mateus</code>, gera a imagem <code>python:3.12-slim</code> e a publica no Artifact Registry <code>mateus-docker</code> (cleanup policy: as 2 últimas). O deploy hoje é disparado à mão (nível 1); o nível 2 é o trigger no merge da <code>main</code>.", "No BigQuery, toda leitura filtra <code>dt</code>; a silver lê a bronze uma vez só; a gold é pequena.", "Sem mês novo, a execução agendada não sobe container nem lê nada no BigQuery."] },
+};
+
+/* ---------------- Ligações ---------------- */
+// t: "controle" (quem dispara) ou "dados" (por onde o dado passa)
+const E = [
+  { id: "e1", de: "sched", para: "wf", t: "controle", d: "M300,136 H430", lx: 365, ly: 128, l: "dispara {}" },
+  { id: "e2", de: "wf", para: "wm", t: "controle", d: "M960,118 H790", lx: 875, ly: 110, l: "lê ultimo_mes" },
+  { id: "e3", de: "wf", para: "wm", t: "controle", d: "M790,160 H960", lx: 875, ly: 152, l: "grava só no fim" },
+  { id: "e4", de: "wf", para: "tlc", t: "controle", d: "M480,200 V250 H125 V372", lx: 300, ly: 244, l: "HEAD: há mês novo?" },
+  { id: "e5", de: "wf", para: "job", t: "controle", d: "M580,200 V284 H367 V372", lx: 470, ly: 278, l: "① executa e aguarda" },
+  { id: "e6", de: "wf", para: "dataform", t: "controle", d: "M740,200 V284 H1032 V332", lx: 890, ly: 278, l: "② compila (data_inicio, data_fim), invoca e aguarda" },
+  { id: "e7", de: "tlc", para: "job", t: "dados", d: "M220,431 H262", lx: 241, ly: 512, l: "" },
+  { id: "e8", de: "job", para: "gcs", t: "dados", d: "M472,431 H514", lx: 493, ly: 512, l: "" },
+  { id: "e9", de: "gcs", para: "bronze", t: "dados", d: "M724,431 H806", lx: 765, ly: 423, l: "LOAD DATA" },
+  { id: "e10", de: "bronze", para: "silver", t: "dados", d: "M946,431 H962", l: "" },
+  { id: "e11", de: "silver", para: "gold", t: "dados", d: "M1102,431 H1118", l: "" },
+  { id: "e12", de: "gold", para: "looker", t: "dados", d: "M1258,431 H1300", l: "" },
+];
+
+/* ---------------- Passos do fluxo ---------------- */
+const PASSOS = [
+  { t: "O Scheduler dispara o Workflow com {}", s: "Toda segunda às 6h. A execução manual faz o mesmo com {\"inicio\", \"fim\"}.", n: ["sched", "wf"], e: ["e1"] },
+  { t: "O Workflow decide o período", s: "Lê o watermark e confere na TLC quais meses novos existem. Sem mês novo, termina aqui com 0 B.", n: ["wf", "wm", "tlc"], e: ["e2", "e4"] },
+  { t: "O Cloud Run Job ingere os meses", s: "Baixa da TLC e grava no GCS sem alterar o arquivo. O Workflow espera o fim.", n: ["wf", "job", "tlc", "gcs"], e: ["e5", "e7", "e8"] },
+  { t: "O Dataform transforma bronze → silver → gold", s: "Só a janela [data_inicio, data_fim] é reescrita, partição por partição.", n: ["wf", "dataform", "gcs", "bronze", "silver", "gold"], e: ["e6", "e9", "e10", "e11"] },
+  { t: "As assertions validam cada camada", s: "Uma falha bloqueia a camada seguinte e o Workflow falha com o motivo.", n: ["assert", "silver", "gold"], e: [] },
+  { t: "O Workflow grava o novo watermark", s: "Só depois do Dataform em SUCCEEDED. Uma falha antes disso faz a próxima execução repetir o lote.", n: ["wf", "wm"], e: ["e3"] },
+  { t: "O Looker Studio lê a gold", s: "Médias e percentuais calculados como razão de somas.", n: ["gold", "looker"], e: ["e12"] },
+];
+
+/* ---------------- Desenho ---------------- */
+// Marcadores de seta
+const defs = s("defs", {}, svg);
+for (const [k, c] of Object.entries({ controle: COR.controle, dados: COR.dados })) {
+  const m = s("marker", { id: "seta-" + k, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, defs);
+  s("path", { d: "M0,0 L10,5 L0,10 z", fill: c }, m);
+}
+// Faixas
+const BANDAS = [
+  { y: 40, h: 176, l: "ORQUESTRAÇÃO", ly: 22 },
+  { y: 320, h: 250, l: "INGESTÃO → ARMAZENAMENTO → TRANSFORMAÇÃO → CONSUMO", ly: 236 },
+  { y: 616, h: 196, l: "TRANSVERSAL: QUALIDADE, SEGURANÇA, OBSERVABILIDADE E CUSTO", ly: 22 },
+];
+for (const b of BANDAS) {
+  s("rect", { x: 10, y: b.y, width: 1440, height: b.h, rx: 14, fill: "#FAFBFC", stroke: "#ECEEF1" }, svg);
+  s("text", { x: 28, y: b.y + b.ly, class: "band-label", "font-weight": 700, "letter-spacing": ".6" }, svg).textContent = b.l;
+}
+// Contêiner do Dataform (BigQuery)
+const camadaEdges = s("g", {}, svg);
+const gDf = s("g", { class: "node", tabindex: 0, "data-id": "dataform", role: "button", "aria-label": "Dataform e BigQuery" }, svg);
+s("rect", { class: "box", x: 790, y: 332, width: 484, height: 226, rx: 14, fill: "#fff" }, gDf);
+s("rect", { x: 790, y: 332, width: 484, height: 30, rx: 14, fill: "#F3F9EA" }, gDf);
+s("rect", { x: 790, y: 348, width: 484, height: 14, fill: "#F3F9EA" }, gDf);
+s("text", { x: 806, y: 352, class: "t-title", "font-size": 13 }, gDf).textContent = "Dataform + BigQuery";
+s("text", { x: 1258, y: 352, class: "t-res", "text-anchor": "end" }, gDf).textContent = "nyc-taxi-dataform-mateus · V2 · 21 ações";
+s("text", { x: 806, y: 520, class: "t-desc" }, gDf).textContent = "Incremental por dt: cada execução reescreve só as partições da janela.";
+s("text", { x: 806, y: 538, class: "t-desc" }, gDf).textContent = "Roda sob a sa-dataform-mateus · tags bronze, silver e gold.";
+s("text", { x: 1262, y: 546, class: "t-link", "text-anchor": "end" }, gDf).textContent = "⤢ ver o fluxo do Dataform";
+N.dataform = { cat: "dados", t: "Dataform + BigQuery", r: "nyc-taxi-dataform-mateus",
+  det: ["Repositório Dataform com o código de <code>transformations/</code> publicado na <code>main</code> interna. V2 com 21 ações: 2 na bronze, 5 na silver (incluindo <code>_stg_classificado</code>), 5 na gold e 9 assertions.", "O Workflow compila a partir de uma branch, passando <code>data_inicio</code>, <code>data_fim</code> e o bucket como <code>vars</code>, e invoca com as tags <code>bronze</code>, <code>silver</code> e <code>gold</code>.", "Datasets <code>mateus_bronze</code>, <code>mateus_silver</code>, <code>mateus_gold</code> e <code>mateus_assertions</code>, sem expiração de partição.", "Roda sob a <code>sa-dataform-mateus</code>. O Dataform Service Agent (<code>service-&lt;NUM&gt;@gcp-sa-dataform</code>) tem <code>serviceAccountTokenCreator</code> + <code>serviceAccountUser</code> sobre ela (strict act-as)."] };
+
+// Ligações
+const edgeEls = {};
+for (const e of E) {
+  const g = s("g", { class: "edge", "data-id": e.id }, camadaEdges);
+  s("path", { d: e.d, stroke: COR[e.t], "marker-end": `url(#seta-${e.t})` }, g);
+  if (e.l) s("text", { x: e.lx, y: e.ly, "text-anchor": "middle" }, g).textContent = e.l;
+  edgeEls[e.id] = g;
+}
+svg.appendChild(camadaEdges); // ligações por cima das faixas e do contêiner
+
+// Nós
+const nodeEls = { dataform: gDf };
+for (const [id, n] of Object.entries(N)) {
+  if (id === "dataform") continue;
+  const g = s("g", { class: "node", tabindex: 0, "data-id": id, role: "button", "aria-label": `${n.t}: ${n.r}` }, svg);
+  s("rect", { class: "box", x: n.x, y: n.y, width: n.w, height: n.h, rx: 12 }, g);
+  s("rect", { x: n.x, y: n.y + 14, width: 4, height: n.h - 28, rx: 2, fill: COR[n.cat] }, g);
+  s("text", { x: n.x + 16, y: n.y + 26, class: "t-title" }, g).textContent = n.t;
+  s("text", { x: n.x + 16, y: n.y + 44, class: "t-res" }, g).textContent = n.r;
+  n.d.forEach((linha, i) => (s("text", { x: n.x + 16, y: n.y + 66 + i * 16, class: "t-desc" }, g).textContent = linha));
+  if (n.atalho) s("text", { x: n.x + n.w - 12, y: n.y + n.h - 10, class: "t-link", "text-anchor": "end" }, g).textContent = n.atalho;
+  if (n.badge) {
+    s("rect", { x: n.x + n.w - 74, y: n.y + 12, width: 62, height: 20, rx: 10, fill: "#FFF4D6" }, g);
+    s("text", { x: n.x + n.w - 43, y: n.y + 26, class: "badge", "text-anchor": "middle", fill: "#7A5200" }, g).textContent = "⏸ " + n.badge;
+  }
+  nodeEls[id] = g;
+}
+// Rótulos das setas curtas da linha de dados (abaixo das caixas)
+s("text", { x: 241, y: 508, class: "band-label", "text-anchor": "middle" }, svg).textContent = "HTTP streaming";
+s("text", { x: 493, y: 508, class: "band-label", "text-anchor": "middle" }, svg).textContent = "cópia fiel";
+// Ligações tracejadas não: a faixa transversal se liga por realce (ver PASSOS e o clique)
+
+/* ---------------- Interação ---------------- */
+const detalhe = document.getElementById("detalhe");
+function mostrarDetalhe(id) {
+  const n = N[id];
+  detalhe.replaceChildren(
+    h("span", { class: "cat" }, h("i", { class: "sw", style: `background:${COR[n.cat]}` }), CAT[n.cat]),
+    h("h3", { text: n.t }), h("div", { class: "res", text: n.r }));
+  const ul = h("ul");
+  // det contém apenas texto fixo deste arquivo (marcação <code>/<b>), não dado externo
+  n.det.forEach((d) => { const li = document.createElement("li"); li.innerHTML = d; ul.append(li); });
+  detalhe.append(ul);
+}
+function realcar(nos, arestas) {
+  svg.classList.add("dim");
+  document.querySelectorAll(".node, .edge").forEach((el) => el.classList.remove("on", "sel"));
+  nos.forEach((id) => nodeEls[id]?.classList.add("on"));
+  arestas.forEach((id) => edgeEls[id]?.classList.add("on"));
+}
+function limpar() { svg.classList.remove("dim"); document.querySelectorAll(".node, .edge").forEach((el) => el.classList.remove("on", "sel")); document.querySelectorAll("#fluxo li").forEach((li) => li.classList.remove("sel")); }
+function selecionarNo(id) {
+  const ligadas = E.filter((e) => e.de === id || e.para === id || (["bronze", "silver", "gold"].includes(id) && e.para === "dataform"));
+  const vizinhos = new Set([id, ...ligadas.flatMap((e) => [e.de, e.para])]);
+  if (["bronze", "silver", "gold"].includes(id)) vizinhos.add("dataform");
+  if (id === "dataform") ["bronze", "silver", "gold"].forEach((x) => vizinhos.add(x));
+  realcar([...vizinhos], ligadas.map((e) => e.id));
+  nodeEls[id].classList.add("sel");
+  mostrarDetalhe(id);
+  document.querySelectorAll("#fluxo li").forEach((li) => li.classList.remove("sel"));
+}
+Object.entries(nodeEls).forEach(([id, el]) => {
+  const acionar = () => {
+    selecionarNo(id);
+    if (id === "looker") window.open(LOOKER_URL, "_blank", "noopener");
+    if (FLUXOS[id]) abrirFluxo(id);
+  };
+  el.addEventListener("click", (ev) => { ev.stopPropagation(); acionar(); });
+  el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); acionar(); } });
+});
+svg.addEventListener("click", limpar);
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape") return;
+  if (modalFundo.classList.contains("aberto")) fecharFluxo(); else limpar();
+});
+
+const fluxo = document.getElementById("fluxo");
+PASSOS.forEach((p) => {
+  const li = h("li", { tabindex: 0 }, p.t, h("small", { text: p.s }));
+  const ativar = () => { realcar(p.n, p.e); document.querySelectorAll("#fluxo li").forEach((x) => x.classList.toggle("sel", x === li)); mostrarDetalhe(p.n.includes("dataform") ? "dataform" : p.n[p.n.length - 1]); };
+  li.addEventListener("click", ativar);
+  li.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ativar(); } });
+  fluxo.append(li);
+});
+
+// Tabela (alternativa acessível ao diagrama)
+const tb = h("table");
+tb.append(h("thead", {}, h("tr", {}, h("th", { text: "Componente" }), h("th", { text: "Recurso" }), h("th", { text: "Papel" }), h("th", { text: "Função" }))));
+const corpo = h("tbody");
+for (const id of ["tlc", "sched", "wf", "wm", "job", "gcs", "dataform", "bronze", "silver", "gold", "looker", "assert", "iam", "log", "finops"]) {
+  const n = N[id];
+  corpo.append(h("tr", {}, h("td", { text: n.t }), h("td", {}, h("code", { text: n.r })), h("td", { text: CAT[n.cat] }), h("td", { text: (n.d || ["Orquestra bronze, silver e gold"]).join(" · ") })));
+}
+tb.append(corpo);
+document.getElementById("tabela").append(tb);
+
+mostrarDetalhe("wf");
+</script>
+<script>
+"use strict";
+/* ============================================================
+   Aprofundamento: fluxo de decisão de um componente.
+   Coordenadas são o CENTRO de cada nó. Tipos: inicio, passo, dado, decisao, falha, fim.
+   Para o Dataform: acrescentar FLUXOS.dataform com o mesmo formato.
+   ============================================================ */
+const LOOKER_URL = "https://datastudio.google.com/u/0/reporting/fd2f9128-dba2-48f7-a6c7-fa4f15e38221/page/p_g6a28d5x9d/edit";
+const L = 230, C = 640, R = 1050;
+const FLUXOS = {
+  wf: {
+    titulo: "Cloud Workflows · como uma execução decide o que fazer",
+    sub: "mateus-pipeline-yellow · o watermark só avança quando tudo deu certo",
+    w: 1280, h: 1170,
+    nos: [
+      { id: "A", tipo: "inicio", x: C, y: 50, l: ["Entrada recebida"] },
+      { id: "V", tipo: "decisao", x: C, y: 160, l: ["Qual o tipo", "de pedido?"] },
+      { id: "AG", tipo: "passo", x: L, y: 290, l: ["Modo agendado", "lê watermark.json (ou WATERMARK_INICIAL)"] },
+      { id: "MN", tipo: "passo", x: C, y: 290, l: ["Modo manual", "valida: ≥ 2011-01 e no máximo 12 meses"] },
+      { id: "X1", tipo: "falha", x: R, y: 290, l: ["Entrada recusada", "não mexe no watermark"] },
+      { id: "HD", tipo: "passo", x: L, y: 400, l: ["Confere na TLC (HEAD), mês a mês", "até 6 meses; para no 1º ausente"] },
+      { id: "Q", tipo: "decisao", x: L, y: 520, l: ["Há mês novo", "publicado?"] },
+      { id: "JOB", tipo: "dado", x: C, y: 520, l: ["① Cloud Run Job", "baixa os parquets novos para o GCS"] },
+      { id: "FIM0", tipo: "fim", x: L, y: 650, l: ["Encerra sem custo", "0 s de job · 0 B no BigQuery"] },
+      { id: "JQ", tipo: "decisao", x: C, y: 640, l: ["O job terminou", "com sucesso?"] },
+      { id: "XJ", tipo: "falha", x: R, y: 640, l: ["Para aqui: o Dataform não roda", "(circuit breaker)"] },
+      { id: "CP", tipo: "dado", x: C, y: 760, l: ["② Dataform: compila e executa", "bronze → silver → gold + assertions"] },
+      { id: "PD", tipo: "decisao", x: C, y: 880, l: ["O Dataform", "terminou?"] },
+      { id: "XD", tipo: "falha", x: R, y: 880, l: ["Falha com o erro exato", "o watermark não avança"] },
+      { id: "WM", tipo: "decisao", x: C, y: 1000, l: ["Veio do modo", "agendado?"] },
+      { id: "GW", tipo: "passo", x: L, y: 1000, l: ["Grava o watermark.json", "com o último mês carregado"] },
+      { id: "OK", tipo: "fim", x: C, y: 1120, l: ["Fim: processado", "no manual, o watermark fica igual"] },
+    ],
+    arestas: [
+      { de: "A", s: "b", para: "V", e: "t" },
+      { de: "V", s: "l", para: "AG", e: "t", via: "hv", l: "vazio {} · Scheduler" },
+      { de: "V", s: "b", para: "MN", e: "t", l: "inicio e fim · manual" },
+      { de: "V", s: "r", para: "X1", e: "t", via: "hv", l: "formato inválido ou chave errada", falha: 1 },
+      { de: "AG", s: "b", para: "HD", e: "t" },
+      { de: "HD", s: "b", para: "Q", e: "t" },
+      { de: "Q", s: "b", para: "FIM0", e: "t", l: "Não" },
+      { de: "Q", s: "r", para: "JOB", e: "l", l: "Sim" },
+      { de: "MN", s: "b", para: "JOB", e: "t" },
+      { de: "JOB", s: "b", para: "JQ", e: "t" },
+      { de: "JQ", s: "r", para: "XJ", e: "l", l: "Não", falha: 1 },
+      { de: "JQ", s: "b", para: "CP", e: "t", l: "Sim" },
+      { de: "CP", s: "b", para: "PD", e: "t" },
+      { de: "PD", s: "r", para: "XD", e: "l", l: "Falhou", falha: 1 },
+      { de: "PD", s: "b", para: "WM", e: "t", l: "Sucesso" },
+      { de: "WM", s: "l", para: "GW", e: "r", l: "Sim" },
+      { de: "WM", s: "b", para: "OK", e: "t", l: "Não (manual)" },
+      { de: "GW", s: "b", para: "OK", e: "l", via: "vh" },
+    ],
+  },
+};
+
+FLUXOS.dataform = {
+  titulo: "Dataform · como o dado flui e onde é validado",
+  sub: "nyc-taxi-dataform-mateus · bronze → silver → gold, com portões de assertions entre as camadas",
+  w: 1280, h: 1110,
+  grupos: [
+    { x: 20, y: 104, w: 1240, h: 214, l: "1 · BRONZE: padronização e contrato", cor: "#5FA000" },
+    { x: 20, y: 344, w: 1240, h: 318, l: "2 · SILVER: limpeza e separação", cor: "#5FA000" },
+    { x: 20, y: 820, w: 1240, h: 170, l: "3 · GOLD: 5 tabelas aditivas", cor: "#5FA000" },
+  ],
+  nos: [
+    { id: "GCS", tipo: "fonte", x: 640, y: 50, w: 300, l: ["GCS raw", "parquets mensais + taxi_zone_lookup.csv"] },
+    { id: "B3", tipo: "dado", x: 170, y: 222, w: 260, l: ["taxi_zone_lookup", "tabela externa sobre o CSV"] },
+    { id: "B1", tipo: "dado", x: 640, y: 222, w: 400, h: 142, l: ["yellow_viagens", "SP mensal: LOAD DATA na _stg_yellow", "11 críticas: falta uma → RAISE (nada entra)", "10 opcionais: falta → NULL", "coluna extra: grava aviso e segue", "DELETE da partição dt + INSERT com SAFE_CAST"] },
+    { id: "B2", tipo: "passo", x: 1070, y: 222, w: 300, l: ["auditoria_schema_drift", "ERRO_COLUNA_CRITICA · AVISO_COLUNA_EXTRA"] },
+    { id: "S0", tipo: "dado", x: 640, y: 440, w: 400, h: 104, l: ["_stg_classificado (expira em 1 h)", "1 única leitura da bronze (12 colunas)", "deduplicação da Q5: fica o maior total_amount", "avalia as 11 regras de qualidade"] },
+    { id: "S4", tipo: "dado", x: 170, y: 600, w: 260, l: ["dim_zonas", "265 zonas + eh_aeroporto"] },
+    { id: "S1", tipo: "dado", x: 470, y: 600, w: 260, l: ["yellow_viagens", "aprovadas · 15 colunas"] },
+    { id: "S2", tipo: "dado", x: 770, y: 600, w: 260, l: ["yellow_viagens_quarentena", "rejeitadas + motivos"] },
+    { id: "S3", tipo: "dado", x: 1070, y: 600, w: 260, l: ["auditoria_deduplicacao", "quanto a Q5 removeu"] },
+    { id: "A1", tipo: "portao", x: 640, y: 742, w: 520, h: 86, l: ["Portão da silver: 3 assertions", "invariante: bronze = aprovadas + quarentena + duplicatas", "chave da Q5 única · quarentena sempre com motivo"] },
+    { id: "G1", tipo: "dado", x: 640, y: 904, w: 400, h: 104, l: ["5 tabelas da gold (só somas e contagens)", "kpi_diario · pagamentos_mensal · perfil_horario", "zonas_mensal · qualidade_mensal", "incremental por dt, protected"] },
+    { id: "A2", tipo: "portao", x: 1070, y: 904, w: 300, h: 86, l: ["Validação da gold: 6 assertions", "1 de regras por tabela (janela dt)", "gold_reconciliacao: as 5 batem"] },
+    { id: "BI", tipo: "fonte", x: 640, y: 1060, w: 320, l: ["Looker Studio", "razão de somas · consultas pequenas"] },
+  ],
+  arestas: [
+    { de: "GCS", s: "b", para: "B1", e: "t", l: "parquet do mês" },
+    { de: "GCS", s: "l", para: "B3", e: "t", via: "hv", l: "CSV das zonas" },
+    { de: "B1", s: "r", para: "B2", e: "l", l: "registra" },
+    { de: "B1", s: "b", para: "S0", e: "t", l: "janela dt" },
+    { de: "B3", s: "b", para: "S4", e: "t" },
+    { de: "S0", s: "b", para: "S1", e: "t", via: "vhv" },
+    { de: "S0", s: "b", para: "S2", e: "t", via: "vhv" },
+    { de: "S0", s: "b", para: "S3", e: "t", via: "vhv" },
+    { de: "S1", s: "b", para: "A1", e: "t", via: "vhv" },
+    { de: "S2", s: "b", para: "A1", e: "t", via: "vhv" },
+    { de: "S3", s: "b", para: "A1", e: "t", via: "vhv" },
+    { de: "A1", s: "b", para: "G1", e: "t", l: "só se passar: se falhar, a gold não roda" },
+    { de: "S4", s: "b", para: "G1", e: "l", via: "vh", l: "zonas e aeroportos" },
+    { de: "G1", s: "r", para: "A2", e: "l", l: "valida" },
+    { de: "G1", s: "b", para: "BI", e: "t" },
+  ],
+};
+
+const ESTILO = {
+  inicio: { w: 220, h: 50, fill: "#111315", stroke: "#111315", txt: "#FFFFFF" },
+  passo: { w: 320, h: 66, fill: "#FFFFFF", stroke: "#E3E6EA", faixa: "#7A1FB8" },
+  dado: { w: 320, h: 66, fill: "#FFFFFF", stroke: "#E3E6EA", faixa: "#5FA000" },
+  decisao: { w: 220, h: 96, fill: "#FFFFFF", stroke: "#9AA1AA" },
+  falha: { w: 300, h: 66, fill: "#FBE7E7", stroke: "#F2C4C4", icone: "✕", cor: "#9B1C1C" },
+  fim: { w: 300, h: 66, fill: "#E3F6E6", stroke: "#BFE5C5", icone: "✓", cor: "#0B6B1B" },
+  fonte: { w: 300, h: 66, fill: "#FFFFFF", stroke: "#E3E6EA", faixa: "#9AA1AA" },
+  portao: { w: 300, h: 86, fill: "#F6F2FA", stroke: "#DCCBEA", faixa: "#5B6270", icone: "⛨", cor: "#5B6270" },
+};
+const dims = (n) => ({ w: n.w || ESTILO[n.tipo].w, h: n.h || ESTILO[n.tipo].h });
+function ancora(n, lado) {
+  const { w, h: hgt } = dims(n), hw = w / 2, hh = hgt / 2;
+  return { t: [n.x, n.y - hh], b: [n.x, n.y + hh], l: [n.x - hw, n.y], r: [n.x + hw, n.y] }[lado];
+}
+const modalFundo = h("div", { class: "modal-fundo", role: "dialog", "aria-modal": "true", "aria-labelledby": "modal-titulo" });
+const modal = h("div", { class: "modal" });
+const btnVoltar = h("button", { type: "button", text: "← Voltar à visão geral" });
+const tituloModal = h("h2", { id: "modal-titulo" }), subModal = h("p");
+const corpoModal = h("div", { class: "modal-corpo" });
+modal.append(h("div", { class: "modal-topo" }, h("div", {}, tituloModal, subModal), h("div", { class: "grow" }), btnVoltar), corpoModal);
+modalFundo.append(modal);
+document.body.append(modalFundo);
+btnVoltar.addEventListener("click", fecharFluxo);
+modalFundo.addEventListener("click", (ev) => { if (ev.target === modalFundo) fecharFluxo(); });
+let focoAnterior = null;
+
+function abrirFluxo(id) {
+  const f = FLUXOS[id];
+  tituloModal.textContent = f.titulo; subModal.textContent = f.sub;
+  const vs = s("svg", { viewBox: `0 0 ${f.w} ${f.h}`, role: "img", "aria-label": f.titulo });
+  const df = s("defs", {}, vs);
+  for (const [k, c] of [["n", "#5B6270"], ["f", "#C0474A"]]) {
+    const m = s("marker", { id: "fs-" + k, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, df);
+    s("path", { d: "M0,0 L10,5 L0,10 z", fill: c }, m);
+  }
+  const porId = Object.fromEntries(f.nos.map((n) => [n.id, n]));
+  for (const gr of f.grupos || []) {
+    s("rect", { x: gr.x, y: gr.y, width: gr.w, height: gr.h, rx: 14, fill: "#FAFBFC", stroke: "#E3E6EA" }, vs);
+    s("rect", { x: gr.x + gr.w - 18, y: gr.y + 12, width: 4, height: 14, rx: 2, fill: gr.cor }, vs);
+    s("text", { x: gr.x + gr.w - 26, y: gr.y + 24, class: "f-rot", "letter-spacing": ".5", "text-anchor": "end" }, vs).textContent = gr.l;
+  }
+  const gA = s("g", {}, vs), gR = s("g", {}, vs);
+  for (const a of f.arestas) {
+    const [x1, y1] = ancora(porId[a.de], a.s), [x2, y2] = ancora(porId[a.para], a.e);
+    let d, lx, ly, anc = "middle";
+    if (a.via === "vhv") { const ym = (y1 + y2) / 2; d = `M${x1},${y1} V${ym} H${x2} V${y2}`; lx = x2; ly = ym - 6; }
+    else if (a.via === "hv") { d = `M${x1},${y1} H${x2} V${y2}`; lx = (x1 + x2) / 2; ly = y1 - 8; }
+    else if (a.via === "vh") { d = `M${x1},${y1} V${y2} H${x2}`; lx = x1 + 8; ly = (y1 + y2) / 2; anc = "start"; }
+    else if (x1 === x2) { d = `M${x1},${y1} V${y2}`; lx = x1 + 10; ly = (y1 + y2) / 2 + 4; anc = "start"; }
+    else { d = `M${x1},${y1} H${x2}`; lx = (x1 + x2) / 2; ly = y1 - 8; }
+    s("path", { d, fill: "none", stroke: a.falha ? "#C0474A" : "#5B6270", "stroke-width": 1.8, "stroke-linejoin": "round", "marker-end": `url(#fs-${a.falha ? "f" : "n"})` }, gA);
+    if (a.l) s("text", { x: lx, y: ly, class: "f-rot", "text-anchor": anc }, gR).textContent = a.l;
+  }
+  for (const n of f.nos) {
+    const g = s("g", {}, vs);
+    const e = { ...ESTILO[n.tipo], ...dims(n) };
+    const x = n.x - e.w / 2, y = n.y - e.h / 2;
+    if (n.tipo === "decisao") s("polygon", { points: `${n.x},${y} ${n.x + e.w / 2},${n.y} ${n.x},${y + e.h} ${x},${n.y}`, fill: e.fill, stroke: e.stroke, "stroke-width": 1.5, "stroke-linejoin": "round" }, g);
+    else s("rect", { x, y, width: e.w, height: e.h, rx: n.tipo === "inicio" ? e.h / 2 : 12, fill: e.fill, stroke: e.stroke }, g);
+    if (e.faixa) s("rect", { x, y: y + 12, width: 4, height: e.h - 24, rx: 2, fill: e.faixa }, g);
+    const tx = n.tipo === "decisao" || n.tipo === "inicio" ? n.x : x + 18;
+    const anc = tx === n.x ? "middle" : "start";
+    const y0 = n.y - (n.l.length - 1) * 9 + 4;
+    n.l.forEach((linha, i) => {
+      const t = s("text", { x: tx + (e.icone && i === 0 ? 22 : 0), y: y0 + i * 18, class: i === 0 || n.tipo === "decisao" ? "f-txt b" : "f-sub", "text-anchor": anc }, g);
+      if (e.txt) t.style.fill = e.txt;
+      t.textContent = linha;
+    });
+    if (e.icone) s("text", { x: tx, y: y0, "font-size": 14, "font-weight": 700, fill: e.cor }, g).textContent = e.icone;
+  }
+  vs.appendChild(gR);
+  const LEG = {
+    wf: [["#7A1FB8", "lógica do Workflow"], ["#5FA000", "etapa que move dados"], ["#E3F6E6;border:1px solid #BFE5C5", "✓ termina com sucesso"], ["#FBE7E7;border:1px solid #F2C4C4", "✕ falha (o watermark não muda)"]],
+    dataform: [["#9AA1AA", "entrada e saída"], ["#5FA000", "tabela que guarda dado"], ["#7A1FB8", "registro de auditoria"], ["#F6F2FA;border:1px solid #DCCBEA", "⛨ portão de assertions (bloqueia a próxima camada)"]],
+  }[id] || [];
+  corpoModal.replaceChildren(vs, h("div", { class: "legend", style: "margin:10px 0 0" },
+    ...LEG.map(([c, txt]) => h("span", {}, h("i", { class: "sw", style: "background:" + c }), txt)),
+    h("span", { class: "hint", text: "Esc ou “Voltar” fecha" })));
+  focoAnterior = document.activeElement;
+  modalFundo.classList.add("aberto");
+  document.body.style.overflow = "hidden";
+  btnVoltar.focus();
+}
+function fecharFluxo() {
+  modalFundo.classList.remove("aberto");
+  document.body.style.overflow = "";
+  focoAnterior?.focus?.();
+}
+</script>
+</body>
+</html>
