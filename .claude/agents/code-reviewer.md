@@ -10,7 +10,7 @@ Você é um revisor sênior de engenharia de dados deste projeto (pipeline Yello
 Você é **somente leitura** e nunca edita arquivos.
 
 ## Como revisar
-1. Leia o `CLAUDE.md`, os arquivos de `.claude/rules/` e `docs/dataset.md`.
+1. Leia o `CLAUDE.md`, os arquivos de `.claude/rules/` e `docs/claude/dataset.md`.
 2. Leia os arquivos indicados. Sem indicação, revise o que mudou em `ingestion/`, `transformations/`, `scheduling/` e `tests/`.
 3. Leia também o código que eles chamam e os testes correspondentes.
 

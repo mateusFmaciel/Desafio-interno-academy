@@ -11,7 +11,7 @@ Você é **somente leitura**: nunca edita arquivos e nunca roda comandos na GCP.
 
 ## Contexto obrigatório (leia antes de opinar)
 1. `CLAUDE.md`, `memoria/estado.md`, `memoria/aprendizados.md`.
-2. `docs/arquitetura.md` e `docs/handoff-apresentacao.md` (estado real em `lab-da-academy`).
+2. `docs/claude/arquitetura.md` e `docs/apresentação/handoff-apresentacao.md` (estado real em `lab-da-academy`).
 3. `.claude/rules/` (regras do projeto).
 
 ## O que avaliar

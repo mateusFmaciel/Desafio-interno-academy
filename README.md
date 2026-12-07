@@ -19,7 +19,7 @@ cp .env.example .env   # preencha com o seu projeto GCP
 ```
 
 ## Documentação
-- [Roadmap e critérios de pronto](docs/roadmap.md)
-- [Dataset: volume, schemas e armadilhas](docs/dataset.md)
-- [Como trabalhar com o Claude Code neste repositório](docs/workflow-claude.md)
+- [Roadmap e critérios de pronto](docs/claude/roadmap.md)
+- [Dataset: volume, schemas e armadilhas](docs/claude/dataset.md)
+- [Como trabalhar com o Claude Code neste repositório](docs/claude/workflow-claude.md)
 - [Enunciado e materiais do desafio](docs/contexto/)

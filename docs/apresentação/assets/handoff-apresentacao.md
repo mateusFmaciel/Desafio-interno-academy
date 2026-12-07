@@ -21,7 +21,7 @@ Documento autossuficiente para retomar o contexto do projeto em qualquer novo ch
    - **`mateus_bronze`:** `yellow_viagens` (21 colunas, particionada por `dt`) + `auditoria_schema_drift` + SP mensal (exige 11 colunas críticas com `RAISE` + `ERRO_COLUNA_CRITICA`; tolera 10 opcionais por era e registra colunas novas extras em `AVISO_COLUNA_EXTRA` sem travar).
    - **`mateus_silver`:** `_stg_classificado` (TTL 1 h, lê `bronze` **1 única vez** com 12 colunas, dedup Q5 sem `TO_JSON_STRING`, 11 regras de qualidade) + trava `ASSERT` antes do `DELETE` $\rightarrow$ `yellow_viagens` (15 cols), `yellow_viagens_quarentena`, `auditoria_deduplicacao`, `dim_zonas` + 3 assertions bloqueantes.
    - **`mateus_gold`:** 5 tabelas incrementais aditivas (`kpi_diario`, `pagamentos_mensal`, `perfil_horario`, `zonas_mensal`, `qualidade_mensal`) + 6 assertions filtradas por janela `dt`.
-   - **Dados carregados hoje:** `2026-08` (`3.047.076` aprovadas) e `2026-09` (`3.524.972` aprovadas) = **6.572.048 corridas aprovadas** (de **7.212.760 brutas**).
+   - **Dados carregados hoje:** `2015-06` (teste histórico) e `2026-05` a `2026-09` (no recorte `2026-06`–`2026-09`: **13.435.647 corridas aprovadas** / **US$ 408,09M**; em `2026-08`–`2026-09`: **6.572.048 corridas aprovadas** / **US$ 203,14M**).
 - **Pendências menores pós-entrega:** remover as 10 views órfãs `mateus_gold_*_assertions_*` da V1 em `mateus_assertions` (custo 0 B) e pausar `pipeline-yellow-cron` na conta pessoal `nyc-taxi-lab-dev`.
 
 ---

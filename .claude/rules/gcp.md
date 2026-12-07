@@ -9,7 +9,7 @@ paths:
 
 # Infraestrutura GCP, IAM e Deploy
 
-- **Configuração:** projeto, região (`us-central1`) e nomes de recursos vêm exclusivamente de variáveis de ambiente (`.env` / `.env.example`), nunca fixos no código. Nomes em `docs/arquitetura.md` (seção 3).
+- **Configuração:** projeto, região (`us-central1`) e nomes de recursos vêm exclusivamente de variáveis de ambiente (`.env` / `.env.example`), nunca fixos no código. Nomes em `docs/claude/arquitetura.md` (seção 3).
 - **Ambiente dev já provisionado:** o projeto `nyc-taxi-lab-dev`, as APIs, a cota, os buckets, os datasets e as 6 SAs existem e foram testados. **Não rode setup nem crie recursos base de novo.** Trabalhe no perfil `gcloud` `eu-restrito` (impersona `sa-dev-simulacao`). O `admin-pessoal` fica só para bindings de IAM, feitos pelo usuário (`docs/claude/iam-ambiente-simulado-dev.md`).
 - **CI (GitHub Actions):** sem credenciais da GCP. Só `uv sync --locked`, `ruff` e `pytest`.
 - **Segurança de Credenciais (Zero Chave JSON):**

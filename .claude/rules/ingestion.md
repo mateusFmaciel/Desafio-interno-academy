@@ -6,7 +6,7 @@ paths:
 
 # Ingestão (Cloud Run Job em Python)
 
-Detalhes do dataset em `docs/dataset.md`, e a arquitetura em `docs/arquitetura.md` (seção 5; a tabela de tipos do contrato está na seção 6). Resumo das regras:
+Detalhes do dataset em `docs/claude/dataset.md`, e a arquitetura em `docs/claude/arquitetura.md` (seção 5; a tabela de tipos do contrato está na seção 6). Resumo das regras:
 
 - **O job só ingere.** O parquet vai para o bucket **byte a byte como a TLC publica**. Nada de contrato de schema, cast, renomear coluna ou reescrever o arquivo no job: padronizar tipos entre meses é trabalho do BigQuery (`LOAD DATA` + SQL). Decisão do usuário em 2026-12-01.
 - **Dependências de produção:** `httpx` e `google-cloud-storage`. **Sem pyarrow e sem polars** (o pyarrow só volta com uma necessidade real e combinada com o usuário). O `duckdb` só no grupo `--dev` (gabarito).
@@ -31,7 +31,7 @@ Detalhes do dataset em `docs/dataset.md`, e a arquitetura em `docs/arquitetura.m
 - **Teste local contra o GCS:** ADC com impersonation da `sa-ingestao` (`docs/claude/iam-ambiente-simulado-dev.md`). Nunca use chave JSON.
 
 ## Testes: essenciais e explicáveis (o usuário precisa entender cada um)
-- Siga `docs/testes.md`. Cada teste tem uma docstring de uma linha ("Protege contra …") e uma linha na tabela desse arquivo.
+- Siga `docs/claude/testes.md`. Cada teste tem uma docstring de uma linha ("Protege contra …") e uma linha na tabela desse arquivo.
 - Priorize funções puras e o comportamento do job: o arquivo gravado é idêntico ao da origem, montar URL/caminho GCS (`raw/yellow/dt=2022-01-01/...`), validar período, a pré-checagem (`HEAD`) nos dois modos e a idempotência. O `TlcFake` anota `(método, url)`: use `tlc.downloads()` para afirmar que nada foi baixado.
 - Nunca use rede ou GCP real. Injete clientes simples/fakes de poucas linhas, sem mocks em cadeia.
 - Asserts comparam o valor completo. Nunca apague, pule ou afrouxe um teste sem explicar o porquê antes.

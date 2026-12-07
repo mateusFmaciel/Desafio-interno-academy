@@ -6,7 +6,7 @@ Pipeline de engenharia de dados na GCP com os dados Yellow Taxi da TLC (NYC), de
 É um desafio interno de treinamento. O "cliente" é quem propôs o desafio, e o projeto termina numa apresentação.
 O dono do projeto é engenheiro de dados e está aprendendo GCP, CI/CD e o workflow do Claude Code. Explique o *porquê* das mudanças, em português.
 
-## Arquitetura (definida em `docs/arquitetura.md`; não rediscutir sem o usuário pedir)
+## Arquitetura (definida em `docs/claude/arquitetura.md`; não rediscutir sem o usuário pedir)
 Dados TLC → **Cloud Run Job** (Python, só ingere: cópia fiel do parquet) → **GCS** (bruto da TLC sem alteração, `raw/yellow/dt=AAAA-MM-01/`) → **BigQuery** (`LOAD DATA` na `bronze` nativa, com o contrato de tipos no SQL) → `silver` → `gold` (transformações no **Dataform**) → **Looker Studio**.
 Orquestração: **Cloud Workflows + Cloud Scheduler**. Observabilidade: Cloud Logging. Região `us-central1`. Dev: projeto `nyc-taxi-lab-dev`, **já provisionado (não rode setup)**.
 **Nível 1** (MVP): janela **2021-01+**, com validação em 2022-01. Nível 2: Cloud Build. Nível 3: 2020 → 2011 e depois o legado 2009–2010 (em `raw/yellow_legacy/`).
@@ -18,10 +18,10 @@ Orquestração: **Cloud Workflows + Cloud Scheduler**. Observabilidade: Cloud Lo
 | `transformations/` | Dataform (SQLX) |
 | `scheduling/` | Workflow e Scheduler |
 | `tests/` | pytest (e o gabarito DuckDB de 2022-01) |
-| `docs/` | `arquitetura.md`, `roadmap.md` (fases e a ordem dos passos), `dataset.md` (schemas e armadilhas), `iam.md` + `iam-gcloud.md` (permissões), `claude/` (contexto de IAM e do ambiente dev), `workflow-claude.md`, `contexto/` (enunciado, desafio SQL e dicionário) |
+| `docs/` | `arquitetura/` (módulos técnicos da arquitetura), `guia/` (operação dev/usuário), `apresentação/` (handoff, dashboard e sabatina), `informacao-dataset/` (dicionário TLC), `claude/` (contexto dos agentes: `arquitetura.md`, `roadmap.md`, `dataset.md`, `iam.md`, `testes.md`, `workflow-claude.md`), `legado/` (histórico) |
 | `memoria/` | `estado.md` (onde paramos, injetado no início da sessão) e `aprendizados.md` (lições) |
 
-**Antes de mexer na ingestão ou no SQL, leia `docs/dataset.md` e `docs/arquitetura.md`.** Há 3 eras de schema, os tipos variam dentro de 2011+, e 2009–2010 não têm LocationID.
+**Antes de mexer na ingestão ou no SQL, leia `docs/claude/dataset.md` e `docs/claude/arquitetura.md`.** Há 3 eras de schema, os tipos variam dentro de 2011+, e 2009–2010 não têm LocationID.
 
 ## Comandos
 - Instalar: `uv sync` (rode tudo via `uv run`)
@@ -41,7 +41,7 @@ Orquestração: **Cloud Workflows + Cloud Scheduler**. Observabilidade: Cloud Lo
 - Deploy só pela skill `/deploy`.
 - Antes de uma query sobre dados grandes: peça para rodar `bq query --dry_run`, informe os bytes e filtre pela partição de data.
 
-## Workflow com agentes (detalhes em `docs/workflow-claude.md`)
+## Workflow com agentes (detalhes em `docs/claude/workflow-claude.md`)
 - Tarefa grande e divisível: `claude --agent orquestrador`, que delega ao `executor`. Perguntas e ajustes: sessão normal.
 - Depois de implementar: subagente `code-reviewer`. Antes de dizer que terminou: skill `revisar-entrega`.
 - Ao trocar de fase ou de assunto: `/handoff` e depois `/clear`.

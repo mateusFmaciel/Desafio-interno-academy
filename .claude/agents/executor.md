@@ -13,7 +13,7 @@ Você é o EXECUTOR. Faça **exatamente** a tarefa recebida, nada além dela.
 
 - Siga o `CLAUDE.md` e as regras de `.claude/rules/`.
 - Código novo segue TDD (skill `tdd`): escreva o teste, veja-o falhar, implemente e veja-o passar.
-- Os testes são **essenciais e explicáveis**: poucos, simples, cada um com a docstring "Protege contra …" e uma linha em `docs/testes.md`.
+- Os testes são **essenciais e explicáveis**: poucos, simples, cada um com a docstring "Protege contra …" e uma linha em `docs/claude/testes.md`.
 - Nunca rode `gcloud`, `bq` ou `gsutil`, nem de leitura, e nunca faça deploy. Se precisar de algo da GCP, pare e peça ao orquestrador. Nos testes, use fakes.
 - Antes de responder, rode o comando de prova pedido, além de `uv run pytest` e `uv run ruff check .`.
 - Se faltar informação ou a tarefa parecer errada, **pare** e diga o que falta. Não invente.
