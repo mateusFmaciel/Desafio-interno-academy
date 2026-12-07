@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NYC Yellow Taxi Data Platform · V1</title>
+<style>
+  :root {
+    --verde-900: #1A351F; --verde-700: #315932;
+    --lima-100: #DAFF71; --lima-300: #AED74B; --lima-500: #82D400;
+    --roxo-300: #BD4AFF; --roxo-700: #660099;
+    --fundo: #F4F5F7; --card: #FFFFFF; --borda: #E3E6EA;
+    --tinta: #111315; --tinta-2: #4A5260; --tinta-3: #6B7280;
+    --falha: #C0474A;
+    --sans: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+    --mono: "JetBrains Mono", Consolas, "Cascadia Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0B140D; overflow: hidden; font-family: var(--sans); color: var(--tinta); }
+  code, .mono { font-family: var(--mono); font-size: .92em; }
+
+  /* ---------- palco 1600×900, escalado para a janela ---------- */
+  #palco { position: absolute; left: 50%; top: 50%; width: 1600px; height: 900px; transform-origin: center; overflow: hidden; background: var(--fundo); }
+  .slide { position: absolute; inset: 0 0 22px 0; opacity: 0; visibility: hidden; transition: opacity .35s ease; }
+  .slide.ativo { opacity: 1; visibility: visible; }
+  .slide.claro { background: var(--fundo); }
+  .slide.capa { background: url("assets/fundos%20de%20slide/Wallpaper-logo.png") center / cover no-repeat; }
+  .slide.gradiente { bottom: 114px; background: url("assets/fundos%20de%20slide/Wallpaper%20gradiente.png") center bottom / cover no-repeat; }
+  .slide.preto { background: url("assets/fundos%20de%20slide/Wallpaper-preto.png") center / cover no-repeat; }
+
+  /* ---------- cabeçalho dos slides de conteúdo ---------- */
+  .topo { position: absolute; left: 64px; right: 64px; top: 40px; display: flex; align-items: flex-start; gap: 24px; }
+  .topo .txt { flex: 1; }
+  .kicker { margin: 0 0 8px; font-size: 15px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--roxo-700); }
+  .topo h2 { margin: 0; font-size: 44px; line-height: 1.1; font-weight: 700; color: var(--verde-900); letter-spacing: -.01em; }
+  .lead { margin: 10px 0 0; font-size: 20px; color: var(--tinta-2); }
+  .gradiente .kicker, .preto .kicker { color: var(--lima-100); }
+  .gradiente .topo h2 { color: #FFFFFF; }
+  .logos { display: flex; gap: 12px; }
+  .chip { display: inline-grid; place-items: center; width: 76px; height: 76px; background: #FFFFFF; border: 1px solid var(--borda); border-radius: 18px; }
+  .chip img { width: 54px; height: 54px; object-fit: contain; }
+  .chip.g { width: 108px; height: 108px; border-radius: 24px; }
+  .chip.g img { width: 78px; height: 78px; }
+
+  .corpo { position: absolute; left: 64px; right: 64px; top: 196px; bottom: 120px; }
+  .slide.sem-trilha .corpo { bottom: 40px; }
+
+  /* ---------- cards e KPIs ---------- */
+  .card { background: var(--card); border: 1px solid var(--borda); border-radius: 18px; padding: 26px 28px; }
+  .card h3 { margin: 0 0 8px; font-size: 24px; font-weight: 700; color: var(--verde-900); }
+  .card p { margin: 0; font-size: 18px; line-height: 1.45; color: var(--tinta-2); }
+  .kpi { position: relative; padding-left: 34px; }
+  .card.kpi { display: flex; flex-direction: column; justify-content: center; }
+  .kpi::before { content: ""; position: absolute; left: 0; top: 28px; bottom: 28px; width: 6px; border-radius: 3px; background: var(--lima-500); }
+  .kpi.roxo::before { background: var(--roxo-700); }
+  .kpi .rot { font-size: 16px; font-weight: 600; color: var(--tinta-2); }
+  .kpi .val { font-size: 84px; line-height: 1.02; font-weight: 700; color: var(--verde-900); letter-spacing: -.02em; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+  .kpi .val small { font-size: .5em; font-weight: 650; letter-spacing: 0; }
+  .kpi .sub { font-size: 18px; color: var(--tinta-2); }
+  .pilula { display: inline-block; font-family: var(--mono); font-size: 17px; background: #F1F2F4; color: var(--tinta); border: 1px solid var(--borda); border-radius: 8px; padding: 4px 10px; }
+
+  /* ---------- pontos-chave (slides de diagrama) ---------- */
+  .pontos { display: flex; gap: 12px; margin-top: 14px; }
+  .ponto { display: flex; align-items: center; gap: 10px; background: #FFFFFF; border: 1px solid var(--borda); border-radius: 999px; padding: 7px 16px 7px 8px; font-size: 17px; color: var(--tinta); }
+  .ponto b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--verde-900); color: #FFFFFF; font-size: 14px; }
+
+  /* ---------- diagramas ---------- */
+  .diagrama { position: absolute; left: 64px; right: 64px; top: 186px; bottom: 112px; background: #FFFFFF; border: 1px solid var(--borda); border-radius: 18px; padding: 10px 14px 0; display: flex; flex-direction: column; }
+  .diagrama svg { flex: 1; width: 100%; min-height: 0; display: block; }
+  .legenda { display: flex; flex-wrap: wrap; gap: 22px; align-items: center; font-size: 14px; color: var(--tinta-2); padding: 6px 4px 10px; }
+  .legenda i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-right: 7px; vertical-align: -2px; }
+  .legenda .dica { margin-left: auto; color: var(--tinta-3); }
+  svg text { font-family: var(--sans); }
+  .n-tit { font-size: 15px; font-weight: 650; fill: var(--tinta); }
+  .n-sub { font-size: 13px; fill: var(--tinta-2); }
+  .n-mono { font-family: var(--mono); }
+  .a-rot { font-size: 12.5px; fill: var(--tinta-2); font-weight: 600; paint-order: stroke; stroke: #FFFFFF; stroke-width: 5px; stroke-linejoin: round; }
+  .g-rot { font-size: 13px; font-weight: 700; letter-spacing: .08em; fill: var(--verde-700); }
+  .no { cursor: pointer; }
+  .no, .aresta, .a-rot { transition: opacity .15s; }
+  svg.foco .no:not(.on), svg.foco .aresta:not(.on), svg.foco .a-rot:not(.on) { opacity: .18; }
+  .no.sel > rect, .no.sel > polygon { stroke: var(--tinta); stroke-width: 2.2; }
+
+  /* ---------- arquitetura (slide 3) ---------- */
+  .arq-txt { font-size: 16px; font-weight: 650; fill: var(--tinta); }
+  .arq-sub { font-size: 13.5px; fill: var(--tinta-2); }
+  .transversal { display: flex; gap: 16px; align-items: center; margin-top: 4px; font-size: 16px; color: var(--tinta-2); }
+  .transversal .item { display: flex; align-items: center; gap: 12px; background: #FFFFFF; border: 1px solid var(--borda); border-radius: 14px; padding: 8px 18px 8px 8px; }
+  .transversal .chip { width: 52px; height: 52px; border-radius: 12px; border: 0; }
+  .transversal .chip img { width: 38px; height: 38px; }
+
+  /* ---------- trilha do táxi ---------- */
+  #trilha { position: absolute; left: 0; right: 0; bottom: 22px; height: 92px; background: #FFFFFF; border-top: 1px solid var(--borda); opacity: 0; visibility: hidden; transition: opacity .3s; z-index: 5; }
+  #trilha.on { opacity: 1; visibility: visible; }
+  #trilha .linha { position: absolute; left: 150px; right: 150px; top: 54px; height: 4px; border-radius: 2px; background: var(--borda); }
+  #trilha .feito { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--lima-500); transition: width .7s cubic-bezier(.4,.1,.2,1); }
+  #trilha .parada { position: absolute; top: -6px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #FFFFFF; border: 3px solid var(--borda); transition: border-color .3s, background .3s; }
+  #trilha .parada.ok { border-color: var(--verde-700); background: var(--lima-500); }
+  #trilha .rotulo { position: absolute; top: 16px; transform: translateX(-50%); font-size: 13.5px; font-weight: 600; color: var(--tinta-3); white-space: nowrap; }
+  #trilha .rotulo.atual { color: var(--verde-900); }
+  #taxi { position: absolute; top: -50px; width: 52px; height: 52px; margin-left: -26px; transition: left .7s cubic-bezier(.4,.1,.2,1); }
+
+  /* ---------- barra de progresso ---------- */
+  #prog { position: absolute; left: 0; right: 0; bottom: 0; height: 22px; background: var(--verde-900); display: flex; align-items: center; gap: 4px; padding: 0 14px; z-index: 6; }
+  #prog button { flex: 1; height: 8px; border: 0; padding: 0; border-radius: 4px; background: #3B5A40; cursor: pointer; }
+  #prog button.feito { background: var(--lima-300); }
+  #prog button.atual { background: var(--lima-100); }
+  #prog button:hover { background: #FFFFFF; }
+  #prog .cont { flex: 0 0 auto; margin-left: 12px; font-size: 12.5px; font-weight: 600; color: #FFFFFF; font-variant-numeric: tabular-nums; }
+
+  /* ---------- notas do apresentador ---------- */
+  #notas { position: fixed; top: 0; right: 0; bottom: 0; width: 400px; background: #111315; color: #E6E8EC; padding: 22px 24px; overflow-y: auto; transform: translateX(100%); transition: transform .25s ease; z-index: 20; box-shadow: -10px 0 30px rgba(0,0,0,.35); font-size: 15px; line-height: 1.5; }
+  #notas.aberto { transform: none; visibility: visible; }
+  #notas:not(.aberto) { visibility: hidden; transition: transform .25s ease, visibility 0s .25s; }
+  #notas h4 { margin: 0 0 2px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--lima-100); }
+  #notas .tit { font-size: 19px; font-weight: 700; color: #FFFFFF; margin: 0 0 4px; }
+  #notas .tempo { font-size: 13.5px; color: #A9AFB8; margin-bottom: 14px; }
+  #notas ul { margin: 0 0 16px; padding-left: 18px; }
+  #notas li { margin: 0 0 8px; }
+  #notas .fontes { font-size: 12.5px; color: #A9AFB8; border-top: 1px solid #2A2E33; padding-top: 10px; }
+  #notas .fontes code { color: #C9CED6; }
+  #notas .teclas { font-size: 12px; color: #7D848E; margin-top: 18px; }
+
+  /* ---------- capa ---------- */
+  .capa-card { position: absolute; left: 820px; top: 170px; width: 700px; background: rgba(255,255,255,.96); border-radius: 28px; padding: 44px 48px 40px; box-shadow: 0 24px 60px rgba(40,0,70,.22); }
+  .capa-card .logos-capa { display: flex; align-items: center; gap: 26px; margin-bottom: 30px; }
+  .capa-card .logos-capa img { height: 96px; object-fit: contain; }
+  .capa-card h1 { margin: 6px 0 12px; font-size: 54px; line-height: 1.05; font-weight: 750; color: var(--verde-900); letter-spacing: -.02em; }
+  .capa-card .subt { font-size: 23px; color: var(--verde-700); margin: 0; }
+  .estrada { position: relative; height: 70px; margin-top: 30px; border-bottom: 3px dashed var(--lima-300); }
+  .estrada img { position: absolute; left: 0; bottom: -8px; height: 66px; animation: anda 3.2s ease-out .4s both; }
+  @keyframes anda { from { left: 0; } to { left: calc(100% - 66px); } }
+
+  /* ---------- roadmap / encerramento ---------- */
+  .rm-cards { position: absolute; left: 64px; width: 780px; top: 168px; display: grid; grid-template-columns: 1fr; gap: 18px; }
+  .rm { background: rgba(26,53,31,.92); border: 1px solid rgba(218,255,113,.28); border-radius: 20px; padding: 20px 28px 22px; color: #FFFFFF; }
+  .rm .num { font-size: 15px; font-weight: 700; letter-spacing: .08em; color: var(--lima-100); }
+  .rm h3 { margin: 4px 0 6px; font-size: 27px; font-weight: 700; }
+  .rm p { margin: 0; font-size: 18px; line-height: 1.45; color: #D9DEE3; }
+  .rm code { color: var(--lima-100); }
+  .fim { position: absolute; left: 96px; top: 230px; width: 760px; color: #FFFFFF; }
+  .fim h2 { margin: 0 0 22px; font-size: 58px; line-height: 1.08; font-weight: 750; letter-spacing: -.02em; }
+  .fim .qa { font-size: 34px; font-weight: 700; color: var(--lima-100); margin: 0 0 40px; }
+  .fim .assin { display: flex; align-items: center; gap: 18px; }
+  .fim .assin img.taxi { height: 74px; }
+
+  /* ---------- slide 8 ---------- */
+  .lk { display: grid; grid-template-columns: 420px 1fr 400px; gap: 22px; height: 100%; }
+  .lk .col { display: flex; flex-direction: column; gap: 18px; }
+  .lk .kpi .val { font-size: 58px; }
+  .paginas { display: grid; grid-template-columns: 1fr; grid-template-rows: repeat(3, 1fr); gap: 14px; height: 100%; }
+  .paginas .pag { flex-direction: row; align-items: center; gap: 16px; }
+  .paginas .pag h4 { margin: 0; flex: 1; }
+  .pag { background: #FFFFFF; border: 1px solid var(--borda); border-radius: 16px; padding: 18px 20px; display: flex; flex-direction: column; gap: 8px; }
+  .pag .n { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--verde-900); color: var(--lima-100); font-weight: 700; font-size: 17px; }
+  .pag h4 { margin: 4px 0 0; font-size: 21px; color: var(--verde-900); }
+  .pag .tb { font-family: var(--mono); font-size: 14.5px; color: var(--tinta-2); }
+  .pag.destaque { border-color: var(--roxo-700); box-shadow: inset 0 0 0 1px var(--roxo-700); }
+  .pag .tag { align-self: flex-start; font-size: 13.5px; font-weight: 650; color: var(--roxo-700); background: #F4EAFA; border-radius: 999px; padding: 3px 10px; margin-top: auto; }
+  .btn { display: flex; align-items: center; justify-content: center; gap: 10px; background: var(--roxo-700); color: #FFFFFF; text-decoration: none; font-size: 20px; font-weight: 650; border-radius: 14px; padding: 18px 20px; }
+  .btn:hover { background: #52007A; }
+  .demo { background: #111315; border-radius: 16px; padding: 18px 20px; color: #E6E8EC; flex: 1; display: flex; flex-direction: column; gap: 10px; }
+  .demo-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .demo .rt { font-size: 14px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--lima-100); }
+  .demo-tabs { display: flex; gap: 6px; }
+  .demo .tab { background: transparent; color: #A9AFB8; border: 1px solid #3A3F46; border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .demo .tab.on { background: #1A351F; border-color: var(--lima-100); color: var(--lima-100); }
+  .demo-mes { display: none; align-items: center; gap: 8px; font-size: 13px; color: #C9CED6; }
+  .demo-mes.on { display: flex; }
+  .demo-mes input { width: 104px; background: #1B1E22; color: #FFFFFF; border: 1px solid #3A3F46; border-radius: 8px; padding: 4px 8px; font-family: var(--mono); font-size: 13.5px; }
+  .demo pre { margin: 0; white-space: pre-wrap; word-break: break-all; font-family: var(--mono); font-size: 14px; line-height: 1.45; color: #FFFFFF; }
+  .demo .res { font-size: 15px; color: #C9CED6; margin-top: auto; }
+  .demo button#copiar { align-self: flex-start; background: none; color: #E6E8EC; border: 1px solid #3A3F46; border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="palco" role="region" aria-roledescription="apresentação" aria-label="NYC Yellow Taxi Data Platform V1">
+
+  <!-- 1 · CAPA -->
+  <section class="slide capa sem-trilha" data-n="1" aria-label="Capa">
+    <div class="capa-card">
+      <div class="logos-capa">
+        <img data-a="NYC TLC logo.png" alt="NYC Taxi & Limousine Commission">
+        <img data-a="google cloud platagorm logo.png" alt="Google Cloud" style="height:84px">
+      </div>
+      <p class="kicker">V1 · em produção</p>
+      <h1>NYC Yellow Taxi<br>Data Platform</h1>
+      <p class="subt">Pipeline serverless batch na Google Cloud</p>
+      <div class="estrada"><img data-a="yellow-taxi.png" alt=""></div>
+    </div>
+  </section>
+
+  <!-- 2 · ORIGEM TLC -->
+  <section class="slide claro" data-n="2" aria-label="Origem TLC">
+    <header class="topo">
+      <div class="txt">
+        <p class="kicker">Parada 1 · Origem</p>
+        <h2>Origem TLC: o desafio</h2>
+        <p class="lead">A fonte muda com o tempo. A plataforma absorve isso sem intervenção manual.</p>
+      </div>
+    </header>
+    <div class="corpo" style="display:grid;grid-template-columns:400px 1fr;gap:24px">
+      <div class="card" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px">
+        <img data-a="NYC TLC logo.png" alt="NYC TLC" style="width:250px;height:250px;object-fit:contain">
+        <div style="display:flex;gap:26px">
+          <div style="text-align:center"><span class="chip g"><img data-a="parquet.png" alt=""></span><div style="font-size:15px;color:var(--tinta-2);margin-top:6px">parquet mensal</div></div>
+          <div style="text-align:center"><span class="chip g"><img data-a="csv logo.png" alt=""></span><div style="font-size:15px;color:var(--tinta-2);margin-top:6px">CSV das zonas</div></div>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:24px">
+        <div class="card kpi"><div class="rot">Schemas · 2011–2026</div><div class="val">27</div><div class="sub">Contagem de schemas distintos pelo rodapé do parquet.</div></div>
+        <div class="card kpi"><div class="rot">Publicação</div><div class="val">~2 <small>meses</small></div><div class="sub">de atraso, sem calendário fixo</div></div>
+        <div class="card kpi roxo" style="grid-column:1 / span 2;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:30px">
+          <div style="flex:1"><div class="rot">Tipos</div><div style="font-size:30px;font-weight:700;color:var(--verde-900);margin:8px 0 6px">Tipos mudam de um mês para o outro</div><div class="sub">Uma tabela externa sobre todos os meses quebra na primeira troca.</div></div>
+          <span class="pilula" style="font-size:24px;padding:10px 18px">INT64 × DOUBLE</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 · ARQUITETURA -->
+  <section class="slide claro" data-n="3" aria-label="Arquitetura ponta a ponta">
+    <header class="topo">
+      <div class="txt">
+        <p class="kicker">Visão geral · V1</p>
+        <h2>Arquitetura ponta a ponta</h2>
+        <p class="lead">100% serverless: nada fica ligado esperando arquivo novo.</p>
+      </div>
+      <div class="legenda" style="padding-top:44px;font-size:16px">
+        <span><i style="background:var(--roxo-700);height:5px;width:30px;border-radius:3px;vertical-align:4px"></i>controle</span>
+        <span><i style="background:var(--lima-500);height:5px;width:30px;border-radius:3px;vertical-align:4px"></i>dados</span>
+      </div>
+    </header>
+    <div class="corpo" style="display:flex;flex-direction:column">
+      <svg id="arq" viewBox="0 0 1472 500" style="flex:1;width:100%;min-height:0" role="img" aria-label="Fluxo da arquitetura: Scheduler e Workflows controlam; dados vão da TLC ao Looker Studio"></svg>
+      <div class="transversal">
+        <span style="font-weight:650;color:var(--tinta)">Transversal</span>
+        <span class="item"><span class="chip"><img data-a="logging logo.png" alt=""></span>Cloud Logging · execuções e erros</span>
+        <span class="item"><span class="chip"><img data-a="artifact registry logo.png" alt=""></span>Artifact Registry · imagem do Job</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 · WORKFLOWS -->
+  <section class="slide claro" data-n="4" aria-label="Cloud Workflows">
+    <header class="topo">
+      <div class="txt">
+        <p class="kicker">Parada 2 · Orquestração</p>
+        <h2>Cloud Workflows decide o que rodar</h2>
+        <div class="pontos">
+          <span class="ponto"><b>1</b><code>{}</code>&nbsp;agendado × manual isolado</span>
+          <span class="ponto"><b>2</b><code>HEAD</code>&nbsp;antes do Job: 0 s · 0 B sem mês novo</span>
+          <span class="ponto"><b>3</b>Two-phase commit no&nbsp;<code>watermark.json</code></span>
+        </div>
+      </div>
+      <div class="logos"><span class="chip"><img data-a="scheduler logo.png" alt="Cloud Scheduler"></span><span class="chip"><img data-a="workflows logo.png" alt="Cloud Workflows"></span></div>
+    </header>
+    <div class="diagrama">
+      <svg id="dg-wf" role="img" aria-label="Fluxo de decisão do Cloud Workflows"></svg>
+      <div class="legenda" id="leg-wf"></div>
+    </div>
+  </section>
+
+  <!-- 5 · INGESTÃO -->
+  <section class="slide claro" data-n="5" aria-label="Ingestão">
+    <header class="topo">
+      <div class="txt">
+        <p class="kicker">Parada 3 · Ingestão</p>
+        <h2>Ingestão fiel: Cloud Run Job + GCS</h2>
+        <p class="lead">Uma responsabilidade só: o parquet da TLC chega intacto ao bucket.</p>
+      </div>
+      <div class="logos"><span class="chip"><img data-a="cloud run job logo.png" alt="Cloud Run"></span><span class="chip"><img data-a="gcs logo.png" alt="Cloud Storage"></span></div>
+    </header>
+    <div class="corpo" style="display:flex;flex-direction:column;gap:24px">
+      <div class="card" style="display:flex;align-items:center;gap:22px;padding:18px 28px">
+        <span class="chip g"><img data-a="NYC TLC logo.png" alt="TLC"></span>
+        <svg width="90" height="20" aria-hidden="true"><path d="M2,10 H80" stroke="#82D400" stroke-width="5" stroke-linecap="round"/><path d="M76,3 L88,10 L76,17 z" fill="#315932"/></svg>
+        <span class="chip g"><img data-a="cloud run job logo.png" alt="Cloud Run Job"></span>
+        <svg width="90" height="20" aria-hidden="true"><path d="M2,10 H80" stroke="#82D400" stroke-width="5" stroke-linecap="round"/><path d="M76,3 L88,10 L76,17 z" fill="#315932"/></svg>
+        <span class="chip g"><img data-a="gcs logo.png" alt="GCS"></span>
+        <div style="margin-left:14px">
+          <div style="font-size:15px;color:var(--tinta-2);margin-bottom:6px">um objeto por mês, sem alteração</div>
+          <span class="pilula" style="font-size:19px">raw/yellow/dt=AAAA-MM-01/</span>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:24px;flex:1">
+        <div class="card kpi"><div class="rot">Cópia fiel</div><div style="font-size:34px;font-weight:700;color:var(--verde-900);margin:18px 0 10px">Byte a byte, sem conversão</div><div class="sub">Python 3.12 · o Job não abre o parquet (sem PyArrow).</div></div>
+        <div class="card kpi"><div class="rot">Idempotente</div><div style="font-size:34px;font-weight:700;color:var(--verde-900);margin:18px 0 10px">Mês já no bucket? Pula.</div><div class="sub">Rodar o mesmo mês duas vezes não duplica nada.</div></div>
+        <div class="card kpi"><div class="rot">Atômico</div><div style="font-size:34px;font-weight:700;color:var(--verde-900);margin:18px 0 10px">Tudo ou nada</div><div class="sub">Retry com backoff em 403/5xx; o objeto só aparece completo.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6 · DATAFORM -->
+  <section class="slide claro" data-n="6" aria-label="Dataform Medallion">
+    <header class="topo">
+      <div class="txt">
+        <p class="kicker">Parada 4 · Transformação e qualidade</p>
+        <h2>Dataform Medallion no BigQuery</h2>
+        <div class="pontos">
+          <span class="ponto"><b>1</b>Bronze: contrato de 21 colunas, 11 críticas</span>
+          <span class="ponto"><b>2</b>Silver: 1 leitura, dedup, 11 regras</span>
+          <span class="ponto"><b>3</b>Portão: invariante = 0 libera a gold</span>
+        </div>
+      </div>
+      <div class="logos"><span class="chip"><img data-a="dataform logo.png" alt="Dataform"></span><span class="chip"><img data-a="BigQuery logo.png" alt="BigQuery"></span></div>
+    </header>
+    <div class="diagrama">
+      <svg id="dg-df" role="img" aria-label="Fluxo do Dataform: bronze, silver, portão de assertions e gold"></svg>
+      <div class="legenda" id="leg-df"></div>
+    </div>
+  </section>
+
+  <!-- 7 · IAM & FINOPS -->
+  <section class="slide claro" data-n="7" aria-label="Segurança e custo">
+    <header class="topo">
+      <div class="txt">
+        <p class="kicker">Parada 5 · IAM &amp; FinOps</p>
+        <h2>Segurança e custo</h2>
+        <p class="lead">Menor privilégio por etapa e custo proporcional ao dado novo.</p>
+      </div>
+      <div class="logos"><span class="chip"><img data-a="logging logo.png" alt="Cloud Logging"></span></div>
+    </header>
+    <div class="corpo" style="display:grid;grid-template-columns:1fr 1fr;gap:24px">
+      <div class="card" style="border-top:6px solid var(--roxo-700);display:flex;flex-direction:column">
+        <h3>IAM</h3>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;flex:1;align-content:center">
+          <div class="kpi roxo" style="padding-left:22px"><div class="val">5</div><div class="sub">service accounts isoladas</div></div>
+          <div class="kpi roxo" style="padding-left:22px"><div class="val">0</div><div class="sub">chaves <code>.json</code></div></div>
+          <div class="kpi roxo" style="padding-left:22px"><div class="val">0</div><div class="sub">Owner, Editor ou Viewer</div></div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <span class="pilula" style="font-size:14.5px">sa-scheduler</span><span class="pilula" style="font-size:14.5px">sa-workflows</span><span class="pilula" style="font-size:14.5px">sa-ingestao</span><span class="pilula" style="font-size:14.5px">sa-dataform</span><span class="pilula" style="font-size:14.5px">sa-cloudbuild</span>
+        </div>
+      </div>
+      <div class="card" style="border-top:6px solid var(--lima-500);display:flex;flex-direction:column">
+        <h3>FinOps</h3>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;flex:1;align-content:center">
+          <div class="kpi" style="padding-left:22px"><div class="val">1</div><div class="sub">leitura da bronze por execução</div></div>
+          <div class="kpi" style="padding-left:22px"><div class="val">0 <small>B</small></div><div class="sub">semana sem mês novo</div></div>
+        </div>
+        <p>Tudo particionado por <code>dt</code>: cada execução lê só a janela de meses dela.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8 · LOOKER -->
+  <section class="slide claro" data-n="8" aria-label="Looker Studio e demo">
+    <header class="topo">
+      <div class="txt">
+        <p class="kicker">Parada 6 · Consumo</p>
+        <h2>Looker Studio + demo ao vivo</h2>
+        <p class="lead">Médias e percentuais calculados como razão de somas, nunca média de médias.</p>
+      </div>
+      <div class="logos"><span class="chip"><img data-a="datastudio logo.png" alt="Looker Studio"></span><span class="chip"><img data-a="BigQuery logo.png" alt="BigQuery"></span></div>
+    </header>
+    <div class="corpo">
+      <div class="lk">
+        <div class="col">
+          <div class="card kpi" style="flex:1"><div class="rot">Corridas aprovadas · ago–set/2026</div><div class="val">6.572.048</div><div class="sub">na <code>mateus_gold</code></div></div>
+          <div class="card kpi" style="flex:1"><div class="rot">Receita bruta · ago–set/2026</div><div class="val">US$ 203,14M</div><div class="sub">mesmo recorte</div></div>
+        </div>
+        <div class="paginas">
+          <div class="pag"><span class="n">1</span><h4>Contexto geral das operações</h4><span class="tb">kpi_diario · pagamentos_mensal</span></div>
+          <div class="pag"><span class="n">2</span><h4>Regiões e zonas</h4><span class="tb">zonas_mensal</span></div>
+          <div class="pag"><span class="n">3</span><h4>Eficiência operacional e janelas de pico</h4><span class="tb">perfil_horario</span></div>
+        </div>
+        <div class="col">
+          <a class="btn" id="abrir-looker" target="_blank" rel="noopener">Abrir o painel ↗</a>
+          <div class="demo">
+            <div class="demo-topo">
+              <span class="rt" id="demo-titulo">Demo · Scheduler</span>
+              <div class="demo-tabs" role="tablist" aria-label="Modo da demonstração">
+                <button type="button" class="tab on" data-modo="scheduler" role="tab" aria-selected="true">Scheduler</button>
+                <button type="button" class="tab" data-modo="manual" role="tab" aria-selected="false">Manual</button>
+              </div>
+            </div>
+            <label class="demo-mes" id="demo-mes-wrap">
+              <span>Mês:</span>
+              <input type="text" id="demo-mes" value="2026-09" placeholder="AAAA-MM" maxlength="7" aria-label="Mês de referência AAAA-MM">
+            </label>
+            <pre id="cmd">gcloud scheduler jobs resume mateus-pipeline-yellow-cron --project=lab-da-academy --location=us-central1
+gcloud scheduler jobs run mateus-pipeline-yellow-cron --project=lab-da-academy --location=us-central1
+gcloud scheduler jobs pause mateus-pipeline-yellow-cron --project=lab-da-academy --location=us-central1</pre>
+            <button type="button" id="copiar">Copiar comando</button>
+            <span class="res" id="demo-res">Dispara o cron real ({}): sem mês novo, lê <b style="color:#DAFF71">0 B</b> no BigQuery.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 9 · ROADMAP -->
+  <section class="slide gradiente" data-n="9" aria-label="Próximos passos">
+    <header class="topo">
+      <div class="txt">
+        <p class="kicker">Próxima corrida</p>
+        <h2>Próximos passos · V2</h2>
+      </div>
+    </header>
+    <div class="rm-cards">
+      <div class="rm"><span class="num">01</span><h3>Legado 2009–2010</h3><p>Sem <code>LocationID</code>: zona calculada por point-in-polygon com o shapefile.</p></div>
+      <div class="rm"><span class="num">02</span><h3>Mapa por polígonos</h3><p><code>GEOGRAPHY</code> das 263 zonas no Looker Studio.</p></div>
+      <div class="rm"><span class="num">03</span><h3>CD automático</h3><p>O CI já roda testes e lint. Falta o deploy no merge via Cloud Build, e o <code>logging.logWriter</code> do Workflows.</p></div>
+    </div>
+  </section>
+
+  <!-- 10 · ENCERRAMENTO -->
+  <section class="slide preto sem-trilha" data-n="10" aria-label="Encerramento">
+    <div class="fim">
+      <p class="kicker">Chegada</p>
+      <h2>Dados confiáveis, auditáveis e sob demanda.</h2>
+      <p class="qa">Perguntas?</p>
+      <div class="assin">
+        <span class="chip g"><img data-a="yellow-taxi.png" alt=""></span>
+        <span class="chip g"><img data-a="NYC TLC logo.png" alt="NYC TLC"></span>
+      </div>
+    </div>
+  </section>
+
+  <div id="trilha" aria-hidden="true">
+    <div class="linha"><div class="feito"></div><img id="taxi" data-a="yellow-taxi.png" alt=""></div>
+  </div>
+  <nav id="prog" aria-label="Progresso"></nav>
+</div>
+
+<aside id="notas" aria-label="Notas do apresentador" aria-hidden="true"></aside>
+
+<script>
+"use strict";
+window.__erros = [];
+window.addEventListener("error", (e) => { window.__erros.push(String(e.message)); document.documentElement.dataset.estado = "erro"; });
+
+const LOOKER_URL = "https://datastudio.google.com/u/0/reporting/fd2f9128-dba2-48f7-a6c7-fa4f15e38221/page/p_g6a28d5x9d/edit";
+const asset = (nome) => "assets/" + encodeURI(nome);
+document.querySelectorAll("img[data-a]").forEach((im) => { im.src = asset(im.dataset.a); });
+document.getElementById("abrir-looker").href = LOOKER_URL;
+
+/* ============================================================
+   Notas do apresentador: fala curta, tempo e fonte de cada número
+   ============================================================ */
+const NOTAS = [
+  { t: "Capa", min: 1, fala: [
+    "Hoje apresentamos a V1 da plataforma de dados das corridas Yellow Taxi.",
+    "Vamos acompanhar a viagem do dado: do parquet publicado pela TLC até o painel no Looker Studio.",
+    "Foco: confiabilidade, segurança e custo previsível."],
+    fontes: [] },
+  { t: "Origem TLC", min: 2, fala: [
+    "O risco não é só volume: são as 27 variações de schema ao longo do tempo.",
+    "A publicação tem cerca de 2 meses de atraso e não segue calendário fixo.",
+    "Uma tabela externa sobre todos os meses quebra na primeira troca de tipo (INT64 × DOUBLE). A V1 absorve isso sem intervenção."],
+    fontes: ["27 eras: docs/claude/validacao-contrato-metadados.md", "~2 meses: docs/arquitetura/overview.md", "INT64 × DOUBLE: docs/claude/dataset.md"] },
+  { t: "Arquitetura ponta a ponta", min: 2.5, fala: [
+    "Tudo serverless: nada fica ligado 24/7 esperando arquivo.",
+    "Linha roxa = controle (Scheduler e Workflows). Linha verde = dado (Cloud Run Job, GCS, Dataform/BigQuery, Looker).",
+    "Cada etapa tem uma responsabilidade só e uma identidade própria."],
+    fontes: ["docs/arquitetura/overview.md"] },
+  { t: "Cloud Workflows", min: 4, fala: [
+    "Primeiro dos dois fluxos densos. Clique nos nós para destacar o caminho.",
+    "A TLC atrasa ~2 meses e não tem dia fixo: sem catch-up, se publicarem 2026-10 e 2026-11 juntos, ficaria um buraco.",
+    "Agendado ({}): lê o watermark, faz HEAD mês a mês (até 6) e para no 1º ausente para nunca pular mês; sem novidade, encerra com 0 s de Job e 0 B no BigQuery.",
+    "Com mês novo: roda o Job, depois o Dataform, e só no fim grava o watermark (two-phase commit). Entrega resiliência de Airflow a custo serverless.",
+    "Manual ({inicio,fim}): backfill isolado, nunca mexe no watermark; trava antes de 2011-01 e no máximo 12 meses."],
+    fontes: ["assets/handoff-apresentacao.md §1 (item 2)", "docs/arquitetura/workflows.md", "scheduling/pipeline.yaml (parar_no_ausente)"] },
+  { t: "Ingestão fiel", min: 2.5, fala: [
+    "O Cloud Run Job faz uma coisa: o parquet chega intacto ao GCS.",
+    "Upload de uma cópia sem alteração, byte a byte. O Job não abre o parquet (sem PyArrow).",
+    "O bucket vira a fonte da verdade imutável: nova regra de negócio? Reprocessa do GCS sem baixar de novo."],
+    fontes: ["Python 3.12: Dockerfile", "assets/handoff-apresentacao.md §1 (item 3)"] },
+  { t: "Dataform Medallion", min: 5, fala: [
+    "O coração analítico: o Dataform orquestra a medallion no BigQuery.",
+    "Bronze: procedure mensal. Falta coluna crítica? Barra na hora. Coluna nova? Registra na auditoria e segue.",
+    "Silver: lê a bronze uma única vez, deduplica e manda anomalias para a quarentena com o motivo.",
+    "Portão: bronze = aprovadas + quarentena + duplicatas. Se não fechar em 0, a gold não atualiza e o painel segue com o último dado íntegro."],
+    fontes: ["21 colunas, 11 críticas, 10 opcionais, 12 colunas, 11 regras, 3 + 6 assertions, 5 tabelas: assets/handoff-apresentacao.md §1 (item 4)"] },
+  { t: "Segurança e custo", min: 2.5, fala: [
+    "Zero chave .json e zero papel básico. Cinco service accounts, uma por etapa.",
+    "Quem baixa da internet não acessa o BigQuery; quem transforma não pode apagar o bruto.",
+    "(Se perguntarem: além das 5, existe o Dataform Service Agent, gerenciado pelo Google, que só se passa pela sa-dataform.)",
+    "Custo: tudo filtrado por partição dt, a bronze é lida uma única vez por execução e a semana sem mês novo custa 0 B."],
+    fontes: ["5 SAs e zero papéis básicos: docs/arquitetura/iam.md", "leitura única e 0 B: docs/arquitetura/overview.md"] },
+  { t: "Looker Studio + demo", min: 5.5, fala: [
+    "A gold entrega só somas e contagens; médias e percentuais são razão de somas no Looker.",
+    "Demo (3–4 min): abrir o painel e passar pelas 3 páginas.",
+    "No terminal: disparar o Scheduler (curto-circuito 0 B) ou rodar 1 mês específico na aba Manual.",
+    "Recorte padrão do painel: 01/08/2026 – 30/09/2026."],
+    fontes: ["6.572.048 corridas e US$ 203,14M: assets/handoff-apresentacao.md §1 (item 4)", "6.572.048 e US$ 203,14M conferidos no painel (qtd_corridas 6,6 mi · Receita bruta 203,1 mi)"] },
+  { t: "Próximos passos · V2", min: 1.5, fala: [
+    "Tudo o que mostramos já opera na V1.",
+    "Três frentes: o histórico 2009–2010 via point-in-polygon, os polígonos das 263 zonas no mapa e o CD automático sobre o CI que já roda."],
+    fontes: ["263 zonas: docs/claude/exploracao-taxi-zones.md", "CI: .github/workflows/ci.yml"] },
+  { t: "Encerramento e perguntas", min: 3.5, fala: [
+    "Encerramos a V1. Abrimos para perguntas.",
+    "Coluna nova na TLC? Vira AVISO_COLUNA_EXTRA e a carga segue com as 21 conhecidas.",
+    "Perder ou duplicar corridas? Invariante por dt, assertion bloqueante; reprocessar reescreve só a partição.",
+    "TLC atrasou? O HEAD não encontra o mês, o Workflow encerra com 0 B e tenta na semana seguinte.",
+    "Por que serverless? Roda poucos minutos por semana; um cluster ficaria ligado 24/7.",
+    "Por que o Looker lê só a gold? Pequena e aditiva: consultas baratas e sem média de médias."],
+    fontes: ["docs/apresentação/sabatina-banca.md §1 e §4"] },
+];
+
+/* ============================================================
+   Utilitário SVG
+   ============================================================ */
+const NS = "http://www.w3.org/2000/svg";
+function s(tag, attrs, pai) {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
+  if (pai) pai.appendChild(el);
+  return el;
+}
+
+/* ============================================================
+   Slide 3: arquitetura com os logos reais
+   ============================================================ */
+(function arquitetura() {
+  const vs = document.getElementById("arq");
+  const df = s("defs", {}, vs);
+  for (const [id, c] of [["ar-r", "#660099"], ["ar-v", "#315932"]]) {
+    const m = s("marker", { id, viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 5, markerHeight: 5, orient: "auto" }, df);
+    s("path", { d: "M0,0 L10,5 L0,10 z", fill: c }, m);
+  }
+  const NOS = [
+    { x: 110, y: 150, cima: 1, logos: ["scheduler logo.png"], t: "Cloud Scheduler", r: "cron semanal" },
+    { x: 430, y: 150, cima: 1, logos: ["workflows logo.png"], t: "Cloud Workflows", r: "decide e orquestra" },
+    { x: 110, y: 380, logos: ["NYC TLC logo.png"], t: "TLC", r: "parquet mensal" },
+    { x: 430, y: 380, logos: ["cloud run job logo.png"], t: "Cloud Run Job", r: "cópia fiel" },
+    { x: 750, y: 380, logos: ["gcs logo.png"], t: "Cloud Storage", r: "bruto imutável" },
+    { x: 1070, y: 380, logos: ["dataform logo.png", "BigQuery logo.png"], t: "Dataform + BigQuery", r: "bronze → silver → gold" },
+    { x: 1390, y: 380, logos: ["datastudio logo.png"], t: "Looker Studio", r: "lê só a gold" },
+  ];
+  const linha = (d, cor, mk, tracejado) => s("path", { d, fill: "none", stroke: cor, "stroke-width": 5, "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-dasharray": tracejado ? "2 11" : "none", "marker-end": `url(#${mk})` }, vs);
+  const rot = (x, y, txt, cor, anc) => { const t = s("text", { x, y, class: "arq-sub", "text-anchor": anc || "middle", "font-weight": 600 }, vs); t.style.fill = cor; t.textContent = txt; };
+  // controle (roxo)
+  linha("M172,150 H362", "#660099", "ar-r");
+  rot(267, 138, "dispara", "#660099");
+  linha("M430,212 V310", "#660099", "ar-r", 1);
+  rot(444, 266, "executa o Job", "#660099", "start");
+  linha("M492,150 H1070 V310", "#660099", "ar-r", 1);
+  rot(780, 138, "invoca o Dataform · grava o watermark", "#660099");
+  // dados (verde)
+  const dados = [[172, 368, "parquet"], [492, 688, "upload"], [812, 960, "LOAD DATA"], [1180, 1328, "só a gold"]];
+  for (const [x1, x2, l] of dados) { linha(`M${x1},380 H${x2}`, "#82D400", "ar-v"); rot((x1 + x2) / 2, 368, l, "#315932"); }
+  for (const n of NOS) {
+    const w = n.logos.length > 1 ? 210 : 124, h = 124;
+    s("rect", { x: n.x - w / 2, y: n.y - h / 2, width: w, height: h, rx: 22, fill: "#FFFFFF", stroke: "#E3E6EA", "stroke-width": 1.5 }, vs);
+    n.logos.forEach((lg, i) => {
+      const cx = n.logos.length > 1 ? n.x + (i ? 50 : -50) : n.x;
+      s("image", { href: asset(lg), x: cx - 40, y: n.y - 40, width: 80, height: 80, preserveAspectRatio: "xMidYMid meet" }, vs);
+    });
+    s("text", { x: n.x, y: n.cima ? n.y - h / 2 - 34 : n.y + h / 2 + 30, class: "arq-txt", "text-anchor": "middle" }, vs).textContent = n.t;
+    s("text", { x: n.x, y: n.cima ? n.y - h / 2 - 12 : n.y + h / 2 + 52, class: "arq-sub", "text-anchor": "middle" }, vs).textContent = n.r;
+  }
+})();
+
+/* ============================================================
+   Diagramas interativos (adaptados de FLUXOS.wf e FLUXOS.dataform
+   em docs/arquitetura/overview-diagrama.html, redesenhados na
+   horizontal para caber em 16:9). Coordenadas = centro do nó.
+   ============================================================ */
+const ESTILO = {
+  inicio: { w: 170, h: 50, fill: "#1A351F", stroke: "#1A351F", txt: "#FFFFFF" },
+  passo: { w: 230, h: 64, fill: "#FFFFFF", stroke: "#D5D9DF", faixa: "#660099" },
+  dado: { w: 230, h: 64, fill: "#FFFFFF", stroke: "#D5D9DF", faixa: "#82D400" },
+  decisao: { w: 176, h: 94, fill: "#FFFFFF", stroke: "#660099" },
+  falha: { w: 220, h: 64, fill: "#FBE7E7", stroke: "#F2C4C4", icone: "✕", cor: "#9B1C1C" },
+  fim: { w: 250, h: 64, fill: "#F1F9E1", stroke: "#AED74B", icone: "✓", cor: "#315932" },
+  fonte: { w: 150, h: 64, fill: "#FFFFFF", stroke: "#D5D9DF", faixa: "#9AA1AA" },
+  portao: { w: 190, h: 86, fill: "#F6EEFB", stroke: "#D9B8EE", faixa: "#660099", icone: "⛨", cor: "#660099" },
+};
+const C6 = [105, 370, 640, 910, 1180, 1440];
+const R4 = [62, 215, 370, 522];
+const FLUXOS = {
+  wf: {
+    w: 1560, h: 584,
+    nos: [
+      { id: "A", tipo: "inicio", x: C6[0], y: R4[1], l: ["Entrada recebida"] },
+      { id: "V", tipo: "decisao", x: C6[1], y: R4[1], l: ["Tipo de", "pedido?"] },
+      { id: "AG", tipo: "passo", x: C6[1], y: R4[0], l: ["Modo agendado {}", "lê o watermark.json"] },
+      { id: "HD", tipo: "passo", x: C6[2], y: R4[0], l: ["Confere na TLC (HEAD)", "mês a mês · até 6 meses"] },
+      { id: "Q", tipo: "decisao", x: C6[3], y: R4[0], l: ["Há mês", "novo?"] },
+      { id: "FIM0", tipo: "fim", x: C6[4], y: R4[0], l: ["Encerra sem custo", "0 s de Job · 0 B no BigQuery"] },
+      { id: "MN", tipo: "passo", x: C6[2], y: R4[1], l: ["Modo manual", "≥ 2011-01 · até 12 meses"] },
+      { id: "JOB", tipo: "dado", x: C6[3], y: R4[1], l: ["① Cloud Run Job", "parquets novos → GCS"] },
+      { id: "JQ", tipo: "decisao", x: C6[4], y: R4[1], w: 160, l: ["Job", "ok?"] },
+      { id: "XJ", tipo: "falha", x: C6[5], y: R4[1], w: 210, l: ["Para aqui", "o Dataform não roda"] },
+      { id: "CP", tipo: "dado", x: C6[4], y: R4[2], l: ["② Dataform", "bronze → silver → gold"] },
+      { id: "PD", tipo: "decisao", x: C6[3], y: R4[2], w: 160, l: ["Dataform", "ok?"] },
+      { id: "XD", tipo: "falha", x: C6[3], y: R4[3], w: 250, l: ["Falha com o erro exato", "o watermark não avança"] },
+      { id: "WM", tipo: "decisao", x: C6[2], y: R4[2], l: ["Veio do", "agendado?"] },
+      { id: "GW", tipo: "passo", x: C6[2], y: R4[3], l: ["Grava o watermark.json", "último mês carregado"] },
+      { id: "OK", tipo: "fim", x: C6[1], y: R4[2], l: ["Fim: processado", "manual não mexe no watermark"] },
+      { id: "X1", tipo: "falha", x: C6[0], y: R4[2], w: 190, l: ["Entrada recusada", "nada muda"] },
+    ],
+    arestas: [
+      { de: "A", s: "r", para: "V", e: "l" },
+      { de: "V", s: "t", para: "AG", e: "b", l: "Scheduler" },
+      { de: "V", s: "r", para: "MN", e: "l", l: "manual" },
+      { de: "V", s: "b", para: "X1", e: "t", pts: [[C6[1], 300], [C6[0], 300]], lp: [240, 293], l: "inválido", falha: 1 },
+      { de: "AG", s: "r", para: "HD", e: "l" },
+      { de: "HD", s: "r", para: "Q", e: "l" },
+      { de: "Q", s: "r", para: "FIM0", e: "l", l: "Não" },
+      { de: "Q", s: "b", para: "JOB", e: "t", l: "Sim" },
+      { de: "MN", s: "r", para: "JOB", e: "l" },
+      { de: "JOB", s: "r", para: "JQ", e: "l" },
+      { de: "JQ", s: "r", para: "XJ", e: "l", l: "Não", falha: 1 },
+      { de: "JQ", s: "b", para: "CP", e: "t", l: "Sim" },
+      { de: "CP", s: "l", para: "PD", e: "r" },
+      { de: "PD", s: "b", para: "XD", e: "t", l: "Falhou", falha: 1 },
+      { de: "PD", s: "l", para: "WM", e: "r", l: "Sucesso" },
+      { de: "WM", s: "b", para: "GW", e: "t", l: "Sim" },
+      { de: "WM", s: "l", para: "OK", e: "r", l: "Não" },
+      { de: "GW", s: "l", para: "OK", e: "b", via: "hv" },
+    ],
+    leg: [["#660099", "lógica do Workflow"], ["#82D400", "etapa que move dados"], ["#F1F9E1;border:1px solid #AED74B", "✓ termina bem"], ["#FBE7E7;border:1px solid #F2C4C4", "✕ falha: o watermark não muda"]],
+  },
+  df: {
+    w: 1560, h: 584,
+    grupos: [
+      { x: 184, y: 8, w: 312, h: 566, l: "BRONZE · CONTRATO" },
+      { x: 516, y: 8, w: 524, h: 566, l: "SILVER · LIMPEZA" },
+      { x: 1212, y: 8, w: 216, h: 566, l: "GOLD · ADITIVA" },
+    ],
+    nos: [
+      { id: "GCS", tipo: "fonte", x: 88, y: 292, w: 150, h: 80, l: ["GCS raw", "parquet + CSV"] },
+      { id: "B3", tipo: "dado", x: 340, y: 74, w: 290, l: ["taxi_zone_lookup", "externa sobre o CSV"], mono: 1 },
+      { id: "B1", tipo: "dado", x: 340, y: 270, w: 290, h: 160, l: ["yellow_viagens", "SP mensal · 21 colunas", "11 críticas: falta → RAISE", "10 opcionais: falta → NULL", "coluna extra: aviso e segue"], mono: 1 },
+      { id: "B2", tipo: "passo", x: 340, y: 478, w: 290, l: ["auditoria_schema_drift", "erro crítico · coluna extra"], mono: 1 },
+      { id: "S4", tipo: "dado", x: 640, y: 74, w: 220, l: ["dim_zonas", "265 zonas + aeroporto"], mono: 1 },
+      { id: "S0", tipo: "dado", x: 640, y: 270, w: 220, h: 140, l: ["_stg_classificado", "1 leitura · 12 colunas", "dedup da Q5", "11 regras de qualidade"], mono: 1 },
+      { id: "S1", tipo: "dado", x: 920, y: 170, w: 216, l: ["yellow_viagens", "aprovadas · 15 colunas"], mono: 1 },
+      { id: "S2", tipo: "dado", x: 920, y: 290, w: 216, l: ["…_quarentena", "rejeitadas + motivo"], mono: 1 },
+      { id: "S3", tipo: "passo", x: 920, y: 410, w: 216, l: ["auditoria_dedup", "quanto a Q5 removeu"], mono: 1 },
+      { id: "A1", tipo: "portao", x: 1126, y: 290, w: 140, h: 250, centro: 1, l: ["Portão", "3 assertions", "invariante = 0", "falhou?", "gold não roda"] },
+      { id: "G1", tipo: "dado", x: 1320, y: 290, w: 192, h: 160, l: ["5 tabelas", "kpi_diario", "pagamentos_mensal", "perfil_horario", "zonas · qualidade"], mono: 1 },
+      { id: "A2", tipo: "portao", x: 1320, y: 490, w: 192, h: 80, l: ["6 assertions", "gold_reconciliacao"] },
+      { id: "BI", tipo: "fonte", x: 1494, y: 438, w: 120, h: 70, centro: 1, l: ["Looker", "Studio"] },
+    ],
+    arestas: [
+      { de: "GCS", s: "r", para: "B1", e: "l" },
+      { de: "GCS", s: "t", para: "B3", e: "l", via: "vh" },
+      { de: "B1", s: "b", para: "B2", e: "t", l: "registra" },
+      { de: "B1", s: "r", para: "S0", e: "l" },
+      { de: "B3", s: "r", para: "S4", e: "l" },
+      { de: "S0", s: "r", para: "S1", e: "l", via: "hvh" },
+      { de: "S0", s: "r", para: "S2", e: "l", via: "hvh" },
+      { de: "S0", s: "r", para: "S3", e: "l", via: "hvh" },
+      { de: "S1", s: "r", para: "A1", e: "l", via: "hvh" },
+      { de: "S2", s: "r", para: "A1", e: "l", via: "hvh" },
+      { de: "S3", s: "r", para: "A1", e: "l", via: "hvh" },
+      { de: "A1", s: "r", para: "G1", e: "l" },
+      { de: "S4", s: "r", para: "G1", e: "t", via: "hv", l: "zonas e aeroportos", lp: [1000, 64] },
+      { de: "G1", s: "b", para: "A2", e: "t", l: "valida" },
+      { de: "G1", s: "r", para: "BI", e: "t", via: "hv" },
+    ],
+    leg: [["#9AA1AA", "entrada e saída"], ["#82D400", "tabela que guarda dado"], ["#660099", "registro de auditoria"], ["#F6EEFB;border:1px solid #D9B8EE", "⛨ portão de assertions (bloqueia a próxima camada)"]],
+  },
+};
+const dims = (n) => ({ w: n.w || ESTILO[n.tipo].w, h: n.h || ESTILO[n.tipo].h });
+function ancora(n, lado) {
+  const { w, h } = dims(n);
+  return { t: [n.x, n.y - h / 2], b: [n.x, n.y + h / 2], l: [n.x - w / 2, n.y], r: [n.x + w / 2, n.y] }[lado];
+}
+
+function desenhar(svgId, legId, f) {
+  const vs = document.getElementById(svgId);
+  vs.setAttribute("viewBox", `0 0 ${f.w} ${f.h}`);
+  const df = s("defs", {}, vs);
+  for (const [k, c] of [["n", "#5B6270"], ["f", "#C0474A"]]) {
+    const m = s("marker", { id: `${svgId}-${k}`, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, df);
+    s("path", { d: "M0,0 L10,5 L0,10 z", fill: c }, m);
+  }
+  s("rect", { x: 0, y: 0, width: f.w, height: f.h, fill: "transparent", class: "fundo" }, vs);
+  for (const g of f.grupos || []) {
+    s("rect", { x: g.x, y: g.y, width: g.w, height: g.h, rx: 14, fill: "#FAFBF7", stroke: "#E3E6EA" }, vs);
+    s("rect", { x: g.x + 14, y: g.y + g.h - 28, width: 4, height: 16, rx: 2, fill: "#82D400" }, vs);
+    s("text", { x: g.x + 26, y: g.y + g.h - 15, class: "g-rot" }, vs).textContent = g.l;
+  }
+  const porId = Object.fromEntries(f.nos.map((n) => [n.id, n]));
+  const gA = s("g", {}, vs), gN = s("g", {}, vs), gR = s("g", {}, vs);
+  const arestas = [];
+  for (const a of f.arestas) {
+    const [x1, y1] = ancora(porId[a.de], a.s), [x2, y2] = ancora(porId[a.para], a.e);
+    let d, lx, ly, anc = "middle";
+    if (a.pts) { d = `M${x1},${y1} ` + a.pts.map(([x, y]) => `L${x},${y}`).join(" ") + ` L${x2},${y2}`; }
+    else if (a.via === "hvh") { const xm = (x1 + x2) / 2; d = `M${x1},${y1} H${xm} V${y2} H${x2}`; }
+    else if (a.via === "hv") { d = `M${x1},${y1} H${x2} V${y2}`; lx = (x1 + x2) / 2; ly = y1 - 8; }
+    else if (a.via === "vh") { d = `M${x1},${y1} V${y2} H${x2}`; lx = x1 + 8; ly = (y1 + y2) / 2; anc = "start"; }
+    else if (x1 === x2) { d = `M${x1},${y1} V${y2}`; lx = x1 + 9; ly = (y1 + y2) / 2 + 4; anc = "start"; }
+    else { d = `M${x1},${y1} H${x2}`; lx = (x1 + x2) / 2; ly = y1 - 8; }
+    if (a.lp) [lx, ly] = a.lp;
+    const p = s("path", { d, fill: "none", class: "aresta", stroke: a.falha ? "#C0474A" : "#5B6270", "stroke-width": 1.8, "stroke-linejoin": "round", "marker-end": `url(#${svgId}-${a.falha ? "f" : "n"})` }, gA);
+    let t = null;
+    if (a.l) { t = s("text", { x: lx, y: ly, class: "a-rot", "text-anchor": anc }, gR); t.textContent = a.l; if (a.falha) t.style.fill = "#9B1C1C"; }
+    arestas.push({ a, p, t });
+  }
+  const nosEl = {};
+  for (const n of f.nos) {
+    const g = s("g", { class: "no", tabindex: 0, role: "button", "aria-label": n.l.join(" · ") }, gN);
+    const e = { ...ESTILO[n.tipo], ...dims(n) };
+    const x = n.x - e.w / 2, y = n.y - e.h / 2;
+    if (n.tipo === "decisao") s("polygon", { points: `${n.x},${y} ${n.x + e.w / 2},${n.y} ${n.x},${y + e.h} ${x},${n.y}`, fill: e.fill, stroke: e.stroke, "stroke-width": 1.6, "stroke-linejoin": "round" }, g);
+    else s("rect", { x, y, width: e.w, height: e.h, rx: n.tipo === "inicio" ? e.h / 2 : 12, fill: e.fill, stroke: e.stroke, "stroke-width": 1.2 }, g);
+    if (e.faixa && !n.centro) s("rect", { x, y: y + 12, width: 5, height: e.h - 24, rx: 2.5, fill: e.faixa }, g);
+    const centro = n.centro || n.tipo === "decisao" || n.tipo === "inicio";
+    const tx = centro ? n.x : x + 18, anc = centro ? "middle" : "start";
+    const y0 = n.y - (n.l.length - 1) * 9.5 + 5;
+    n.l.forEach((linha, i) => {
+      const tit = i === 0 || n.tipo === "decisao";
+      const t = s("text", { x: tx + (e.icone && i === 0 && !centro ? 22 : 0), y: y0 + i * 19, class: (tit ? "n-tit" : "n-sub") + (n.mono && (i === 0 || (n.id === "G1" && i > 0)) ? " n-mono" : ""), "text-anchor": anc }, g);
+      if (e.txt) t.style.fill = e.txt;
+      t.textContent = (centro && e.icone && i === 0 ? e.icone + " " : "") + linha;
+      if (centro && e.icone && i === 0) t.style.fill = e.cor;
+    });
+    if (e.icone && !centro) { const ic = s("text", { x: tx, y: y0, "font-size": 15, "font-weight": 700 }, g); ic.style.fill = e.cor; ic.textContent = e.icone; }
+    nosEl[n.id] = g;
+  }
+  // destaque: hover mostra, clique fixa
+  let fixo = null;
+  const destacar = (id) => {
+    vs.classList.toggle("foco", !!id);
+    for (const [k, g] of Object.entries(nosEl)) { g.classList.remove("on", "sel"); }
+    for (const { p, t } of arestas) { p.classList.remove("on"); t?.classList.remove("on"); }
+    if (!id) return;
+    nosEl[id].classList.add("on", "sel");
+    for (const { a, p, t } of arestas) {
+      if (a.de === id || a.para === id) { p.classList.add("on"); t?.classList.add("on"); nosEl[a.de].classList.add("on"); nosEl[a.para].classList.add("on"); }
+    }
+  };
+  for (const [id, g] of Object.entries(nosEl)) {
+    g.addEventListener("mouseenter", () => destacar(id));
+    g.addEventListener("mouseleave", () => destacar(fixo));
+    g.addEventListener("click", (ev) => { ev.stopPropagation(); fixo = fixo === id ? null : id; destacar(fixo); });
+    g.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { fixo = fixo === id ? null : id; destacar(fixo); } });
+  }
+  vs.addEventListener("click", () => { fixo = null; destacar(null); });
+  vs.limpar = () => { fixo = null; destacar(null); };
+  document.getElementById(legId).innerHTML = f.leg.map(([c, txt]) => `<span><i style="background:${c}"></i>${txt}</span>`).join("") + `<span class="dica">passe o mouse ou clique num nó para destacar o caminho</span>`;
+}
+desenhar("dg-wf", "leg-wf", FLUXOS.wf);
+desenhar("dg-df", "leg-df", FLUXOS.df);
+
+/* ============================================================
+   Motor de slides: palco escalado, setas, progresso, trilha, notas
+   ============================================================ */
+const palco = document.getElementById("palco");
+const slides = [...document.querySelectorAll(".slide")];
+const N = slides.length;
+function ajustar() {
+  const esc = Math.min(innerWidth / 1600, innerHeight / 900);
+  palco.style.transform = `translate(-50%, -50%) scale(${esc})`;
+}
+addEventListener("resize", ajustar); ajustar();
+
+// trilha
+const PARADAS = ["1. Origem TLC", "2. Orquestração", "3. Ingestão GCS", "4. Dataform Medallion", "5. Segurança & Custo", "6. Looker Studio"];
+const PARADA_DO_SLIDE = { 2: 0, 3: 0, 4: 1, 5: 2, 6: 3, 7: 4, 8: 5, 9: 5 };
+const trilha = document.getElementById("trilha"), linhaT = trilha.querySelector(".linha"), feito = trilha.querySelector(".feito"), taxi = document.getElementById("taxi");
+const pos = (i) => (i / (PARADAS.length - 1)) * 100;
+const paradasEl = PARADAS.map((txt, i) => {
+  const p = document.createElement("span"); p.className = "parada"; p.style.left = pos(i) + "%"; linhaT.appendChild(p);
+  const r = document.createElement("span"); r.className = "rotulo"; r.style.left = pos(i) + "%"; r.textContent = txt; linhaT.appendChild(r);
+  return [p, r];
+});
+
+// progresso
+const prog = document.getElementById("prog");
+const botoes = slides.map((sl, i) => {
+  const b = document.createElement("button"); b.type = "button";
+  b.setAttribute("aria-label", `Ir ao slide ${i + 1}: ${sl.getAttribute("aria-label")}`);
+  b.addEventListener("click", () => ir(i)); prog.appendChild(b); return b;
+});
+const cont = document.createElement("span"); cont.className = "cont"; prog.appendChild(cont);
+
+// notas
+const notas = document.getElementById("notas");
+function renderNotas(i) {
+  const n = NOTAS[i], total = NOTAS.reduce((a, x) => a + x.min, 0);
+  const inicio = NOTAS.slice(0, i).reduce((a, x) => a + x.min, 0);
+  const mmss = (m) => `${String(Math.floor(m)).padStart(2, "0")}:${m % 1 ? "30" : "00"}`;
+  notas.innerHTML = `<h4>Slide ${i + 1} de ${N}</h4><p class="tit">${n.t}</p>
+    <div class="tempo">${String(n.min).replace(".", ",")} min · ${mmss(inicio)} → ${mmss(inicio + n.min)} (total ${total} min)</div>
+    <ul>${n.fala.map((f) => `<li>${f}</li>`).join("")}</ul>
+    ${n.fontes.length ? `<div class="fontes"><b>Fontes</b><br>${n.fontes.map((f) => `<code>${f}</code>`).join("<br>")}</div>` : ""}
+    <div class="teclas">← → navegar · N notas · F tela cheia · Home/End</div>`;
+}
+
+let atual = 0;
+function ir(i) {
+  atual = Math.max(0, Math.min(N - 1, i));
+  slides.forEach((sl, k) => sl.classList.toggle("ativo", k === atual));
+  botoes.forEach((b, k) => { b.classList.toggle("atual", k === atual); b.classList.toggle("feito", k < atual); });
+  cont.textContent = `${String(atual + 1).padStart(2, "0")} / ${N}`;
+  const parada = PARADA_DO_SLIDE[atual + 1];
+  trilha.classList.toggle("on", parada !== undefined);
+  if (parada !== undefined) {
+    taxi.style.left = pos(parada) + "%"; feito.style.width = pos(parada) + "%";
+    paradasEl.forEach(([p, r], k) => { p.classList.toggle("ok", k <= parada); r.classList.toggle("atual", k === parada); });
+  }
+  document.querySelectorAll("svg").forEach((v) => v.limpar?.());
+  renderNotas(atual);
+  history.replaceState(null, "", "#" + (atual + 1));
+}
+
+addEventListener("keydown", (ev) => {
+  if (ev.target.tagName === "INPUT" || ev.target.tagName === "TEXTAREA") return;
+  if (ev.target.closest && ev.target.closest(".no")) { if (ev.key === "Enter") return; }
+  const k = ev.key;
+  if (k === "ArrowRight" || k === "PageDown" || k === " ") { ev.preventDefault(); ir(atual + 1); }
+  else if (k === "ArrowLeft" || k === "PageUp") { ev.preventDefault(); ir(atual - 1); }
+  else if (k === "Home") ir(0);
+  else if (k === "End") ir(N - 1);
+  else if (k === "n" || k === "N") { const ab = notas.classList.toggle("aberto"); notas.setAttribute("aria-hidden", String(!ab)); }
+  else if (k === "f" || k === "F") { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); }
+});
+
+const cmdEl = document.getElementById("cmd");
+const demoTitulo = document.getElementById("demo-titulo");
+const demoRes = document.getElementById("demo-res");
+const demoMesWrap = document.getElementById("demo-mes-wrap");
+const demoMes = document.getElementById("demo-mes");
+let demoModo = "scheduler";
+
+function atualizarDemo() {
+  if (demoModo === "scheduler") {
+    demoTitulo.textContent = "Demo · Scheduler";
+    demoMesWrap.classList.remove("on");
+    cmdEl.textContent = [
+      "gcloud scheduler jobs resume mateus-pipeline-yellow-cron --project=lab-da-academy --location=us-central1",
+      "gcloud scheduler jobs run mateus-pipeline-yellow-cron --project=lab-da-academy --location=us-central1",
+      "gcloud scheduler jobs pause mateus-pipeline-yellow-cron --project=lab-da-academy --location=us-central1"
+    ].join("\n");
+    demoRes.innerHTML = 'Dispara o cron real (<code>{}</code>): sem mês novo, lê <b style="color:#DAFF71">0 B</b> no BigQuery.';
+  } else {
+    const mes = (demoMes.value || "AAAA-MM").trim();
+    demoTitulo.textContent = "Demo · Backfill manual";
+    demoMesWrap.classList.add("on");
+    cmdEl.textContent = `gcloud workflows run mateus-pipeline-yellow --project=lab-da-academy --location=us-central1 --data='{\\"inicio\\":\\"${mes}\\",\\"fim\\":\\"${mes}\\"}'`;
+    demoRes.textContent = 'Processa só o mês pedido, isolado do watermark.';
+  }
+}
+
+document.querySelectorAll(".demo .tab").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    demoModo = tab.dataset.modo;
+    document.querySelectorAll(".demo .tab").forEach((t) => {
+      const on = t === tab;
+      t.classList.toggle("on", on);
+      t.setAttribute("aria-selected", String(on));
+    });
+    atualizarDemo();
+  });
+});
+demoMes.addEventListener("input", atualizarDemo);
+atualizarDemo();
+
+document.getElementById("copiar").addEventListener("click", async (ev) => {
+  const btn = ev.currentTarget, txt = cmdEl.textContent;
+  try { await navigator.clipboard.writeText(txt); btn.textContent = "Copiado ✓"; }
+  catch { const r = document.createRange(); r.selectNodeContents(cmdEl); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); btn.textContent = "Selecionado: Ctrl+C"; }
+  setTimeout(() => { btn.textContent = "Copiar comando"; }, 2000);
+});
+
+const inicial = parseInt(location.hash.slice(1), 10);
+ir(Number.isFinite(inicial) ? inicial - 1 : 0);
+if (new URLSearchParams(location.search).has("notas")) notas.classList.add("aberto");
+if (!window.__erros.length) document.documentElement.dataset.estado = "ok";
+// autoverificação: imagens que não carregaram (lido pelo teste headless)
+addEventListener("load", () => {
+  const quebradas = [...document.images].filter((im) => !im.naturalWidth).map((im) => im.dataset.a);
+  document.documentElement.dataset.imagens = quebradas.length ? "quebradas: " + quebradas.join(", ") : `ok (${document.images.length})`;
+});
+</script>
+</body>
+</html>
