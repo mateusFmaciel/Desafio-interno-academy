@@ -12,7 +12,7 @@ js {
 }
 
 ${regrasDaJanela({
-  tabela: ref("mateus_gold", "qualidade_mensal"),
+  tabela: ref("gold", "qualidade_mensal"),
   janela: filtroJanela("dt", vars.data_inicio, vars.data_fim),
   chave: ["dt", "vendor_id"],
   naoNulas: ["dt", "rotulo_fornecedor", "linhas_bronze", "linhas_unicas", "qtd_aprovadas", "qtd_quarentena"],

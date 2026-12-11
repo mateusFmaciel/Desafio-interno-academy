@@ -13,7 +13,7 @@ js {
 SELECT
   dt, vendor_id, embarque, desembarque, pu_location_id, do_location_id,
   COUNT(*) AS ocorrencias
-FROM ${ref("mateus_silver", "yellow_viagens")}
+FROM ${ref("silver", "yellow_viagens")}
 WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}
 GROUP BY dt, vendor_id, embarque, desembarque, pu_location_id, do_location_id
 HAVING COUNT(*) > 1

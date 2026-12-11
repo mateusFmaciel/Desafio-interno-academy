@@ -1,6 +1,6 @@
 config {
   type: "operations",
-  schema: "mateus_bronze",
+  schema: "bronze",
   name: "taxi_zone_lookup",
   hasOutput: true,
   tags: ["bronze"],

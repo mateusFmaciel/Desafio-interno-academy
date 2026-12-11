@@ -1,9 +1,9 @@
 # Projeto Dataform do pipeline Yellow Taxi (bronze -> silver -> gold).
 # Nomes de projeto e bucket ficam só aqui: os .sqlx usam ref() e dataform.projectConfig.vars.
-defaultProject: lab-da-academy
+defaultProject: nyc-taxi-lab-dev
 defaultLocation: us-central1
-defaultDataset: mateus_silver
-defaultAssertionDataset: mateus_assertions
+defaultDataset: silver
+defaultAssertionDataset: dataform_assertions
 dataformCoreVersion: 3.1.10
 
 # Janela processada, sempre no 1º dia do mês (o mesmo valor da partição dt).
@@ -12,7 +12,7 @@ dataformCoreVersion: 3.1.10
 vars:
   data_inicio: "2026-08-01"
   data_fim: "2026-09-01"
-  gcs_bucket: lab-da-academy-mateus-raw
+  gcs_bucket: nyc-taxi-lab-dev-raw
   # "true" só na janela móvel agendada: a bronze pula o mês ainda não publicado (sem
   # arquivo no GCS) e as assertions cobram só os meses carregados. Backfill: sempre "false".
   ignorar_ausentes: "false"

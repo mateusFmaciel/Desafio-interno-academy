@@ -12,7 +12,7 @@ js {
 }
 
 ${regrasDaJanela({
-  tabela: ref("mateus_gold", "zonas_mensal"),
+  tabela: ref("gold", "zonas_mensal"),
   janela: filtroJanela("dt", vars.data_inicio, vars.data_fim),
   chave: ["dt", "papel", "location_id", "classe_trajeto"],
   naoNulas: ["dt", "papel", "location_id", "classe_trajeto", "borough", "zona", "eh_aeroporto"],
