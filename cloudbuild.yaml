@@ -1,0 +1,32 @@
+substitutions:
+  _TAG: "manual"
+  _REGION: "us-central1"
+  _REPO: "mateus-docker"
+  _JOB: "mateus-ingestao-yellow"
+  _IMAGE_NAME: "ingestao-yellow"
+
+steps:
+  - name: "gcr.io/cloud-builders/docker"
+    args:
+      - "build"
+      - "-t"
+      - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE_NAME}:${_TAG}"
+      - "."
+
+  - name: "gcr.io/cloud-builders/docker"
+    args:
+      - "push"
+      - "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE_NAME}:${_TAG}"
+
+  - name: "gcr.io/google.com/cloudsdktool/cloud-sdk"
+    entrypoint: "gcloud"
+    args:
+      - "run"
+      - "jobs"
+      - "update"
+      - "${_JOB}"
+      - "--image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_IMAGE_NAME}:${_TAG}"
+      - "--region=${_REGION}"
+
+options:
+  logging: CLOUD_LOGGING_ONLY
