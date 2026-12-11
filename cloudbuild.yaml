@@ -1,8 +1,8 @@
 substitutions:
   _TAG: "manual"
   _REGION: "us-central1"
-  _REPO: "mateus-docker"
-  _JOB: "mateus-ingestao-yellow"
+  _REPO: "cloud-run-source-deploy"
+  _JOB: "ingestao-yellow"
   _IMAGE_NAME: "ingestao-yellow"
 
 steps:
