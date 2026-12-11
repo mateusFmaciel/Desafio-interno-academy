@@ -12,7 +12,7 @@ js {
 }
 
 ${regrasDaJanela({
-  tabela: ref("mateus_gold", "pagamentos_mensal"),
+  tabela: ref("gold", "pagamentos_mensal"),
   janela: filtroJanela("dt", vars.data_inicio, vars.data_fim),
   chave: ["dt", "payment_type"],
   naoNulas: ["dt", "rotulo_pagamento", "qtd_corridas", "qtd_corridas_todas"],

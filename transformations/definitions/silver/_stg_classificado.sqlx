@@ -5,7 +5,7 @@
 -- operação e sobrescreveria a descrição com a janela, que a travaStaging confere.
 config {
   type: "operations",
-  schema: "mateus_silver",
+  schema: "silver",
   name: "_stg_classificado",
   hasOutput: true,
   tags: ["silver"]
@@ -28,4 +28,4 @@ OPTIONS (
   description = '${descricaoStaging(vars.data_inicio, vars.data_fim)}'
 )
 AS
-${corridasClassificadas(ref("mateus_bronze", "yellow_viagens"), vars.data_inicio, vars.data_fim)}
+${corridasClassificadas(ref("bronze", "yellow_viagens"), vars.data_inicio, vars.data_fim)}

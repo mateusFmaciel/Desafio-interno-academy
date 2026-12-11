@@ -157,7 +157,7 @@ def test_so_a_staging_le_a_bronze():
     leitores = {
         arquivo.name
         for arquivo in SILVER_DEFS.glob("*.sqlx")
-        if 'ref("mateus_bronze", "yellow_viagens")' in ler(arquivo)
+        if 'ref("bronze", "yellow_viagens")' in ler(arquivo)
     }
     assert leitores == {"_stg_classificado.sqlx"}
 
@@ -218,7 +218,7 @@ def test_cada_tabela_da_gold_tem_assertion_filtrada_pela_janela(tabela):
     sqlx = ler(ASSERTIONS / f"gold_{tabela}_regras.sqlx")
     assert 'type: "assertion"' in sqlx
     assert 'tags: ["gold"]' in sqlx
-    assert f'tabela: ref("mateus_gold", "{tabela}")' in sqlx
+    assert f'tabela: ref("gold", "{tabela}")' in sqlx
     assert 'janela: filtroJanela("dt", vars.data_inicio, vars.data_fim)' in sqlx
     for campo in ["chave:", "naoNulas:", "condicoes:"]:
         assert campo in sqlx

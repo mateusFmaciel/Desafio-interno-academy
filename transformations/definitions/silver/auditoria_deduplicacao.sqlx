@@ -2,7 +2,7 @@ config {
   type: "incremental",
   // Sem full refresh: ele recriaria a tabela só com a janela e apagaria o histórico.
   protected: true,
-  schema: "mateus_silver",
+  schema: "silver",
   name: "auditoria_deduplicacao",
   tags: ["silver"],
   bigquery: { partitionBy: "dt" },

@@ -1,6 +1,6 @@
 config {
   type: "operations",
-  schema: "mateus_bronze",
+  schema: "bronze",
   name: "yellow_viagens",
   hasOutput: true,
   tags: ["bronze"],

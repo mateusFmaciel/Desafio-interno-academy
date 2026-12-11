@@ -12,7 +12,7 @@ js {
 }
 
 ${regrasDaJanela({
-  tabela: ref("mateus_gold", "kpi_diario"),
+  tabela: ref("gold", "kpi_diario"),
   janela: filtroJanela("dt", vars.data_inicio, vars.data_fim),
   chave: ["dt", "data_embarque"],
   naoNulas: ["dt", "qtd_corridas", "qtd_corridas_todas"],

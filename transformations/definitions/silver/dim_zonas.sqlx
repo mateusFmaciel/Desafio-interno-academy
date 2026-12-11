@@ -1,6 +1,6 @@
 config {
   type: "table",
-  schema: "mateus_silver",
+  schema: "silver",
   name: "dim_zonas",
   tags: ["silver"],
   description: "As 265 zonas da TLC (1 a 265). Um ID sem linha no CSV vira 'Desconhecida'. eh_aeroporto é a fonte única do recorte Aeroporto × Urbano.",

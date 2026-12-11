@@ -12,7 +12,7 @@ js {
 }
 
 ${regrasDaJanela({
-  tabela: ref("mateus_gold", "perfil_horario"),
+  tabela: ref("gold", "perfil_horario"),
   janela: filtroJanela("dt", vars.data_inicio, vars.data_fim),
   chave: ["dt", "data_embarque", "hora_embarque"],
   naoNulas: ["dt", "data_embarque", "hora_embarque", "dia_semana", "nome_dia_semana"],

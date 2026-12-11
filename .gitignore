@@ -66,3 +66,6 @@ gcloud-config/
 
 # Saída padrão do destino local da ingestão (python -m ingestion --destino local)
 dados/
+
+# docs de apresentação
+docs/apresentação/equipe
