@@ -142,3 +142,15 @@ def test_parquet_so_vai_para_o_destino_depois_da_carga_na_bronze(tlc, tmp_path):
     assert rodar(tlc, tmp_path, [JAN_2022], bronze=bronze) == 0
     assert bronze.cargas == [(b"parquet", JAN_2022)]
     assert arquivos(tmp_path) == [caminho_destino(JAN_2022)]
+
+
+def test_mes_legado_vai_para_a_bronze_e_para_o_prefixo_legado(tlc, tmp_path):
+    """Protege contra o legado 2009–2010 voltar a ficar fora da bronze (o payload aceita tudo)."""
+    jan_2009 = date(2009, 1, 1)
+    tlc.responder(url_mes(jan_2009), (200, b"parquet de 2009"))
+    bronze = BronzeFake()
+
+    assert rodar(tlc, tmp_path, [jan_2009], bronze=bronze) == 0
+
+    assert bronze.cargas == [(b"parquet de 2009", jan_2009)]
+    assert arquivos(tmp_path) == ["raw/yellow_legacy/dt=2009-01-01/yellow_tripdata_2009-01.parquet"]
