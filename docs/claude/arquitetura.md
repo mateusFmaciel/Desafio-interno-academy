@@ -62,7 +62,8 @@ Nenhum desses valores fica fixo no código: eles vêm do `.env` (modelo em `.env
 gs://nyc-taxi-lab-dev-raw/
 ├── raw/yellow/dt=AAAA-MM-01/yellow_tripdata_AAAA-MM.parquet         # 2011+, arquivo da TLC sem alteração
 ├── raw/yellow_legacy/dt=AAAA-MM-01/yellow_tripdata_AAAA-MM.parquet  # 2009–2010 (nível 3)
-└── raw/misc/taxi_zone_lookup.csv                                    # zonas, ingeridas pelo job
+├── raw/misc/taxi_zone_lookup.csv                                    # zonas, ingeridas pelo job
+└── raw/misc/taxi_zones.jsonl                                        # polígonos (WKT, WGS84), enviados à mão
 ```
 
 - **`dt=AAAA-MM-01`** é uma data completa. Com ela, a coluna hive `dt` do `LOAD DATA` vira **DATE**; `AAAA-MM` viraria STRING. `dt` é o **mês de referência do arquivo**, não a data da corrida: um arquivo pode trazer corridas com datas fora do mês (outliers), e particionar por `dt` não perde essas linhas.
@@ -175,6 +176,6 @@ gs://nyc-taxi-lab-dev-raw/
 - A frequência do cron (passo 12).
 - O acesso do colega (cliente): ainda não está no `docs/iam.md` (etapa 2 do roadmap).
 - Os custos são estimativas: conferir com dry-run e com a fatura depois do backfill.
-- **Mapa das zonas (shapefile), só planejado:** um script único converte `taxi_zones.zip` (EPSG:2263) para GeoJSON em WGS84, e a `bronze.taxi_zones` ganha o polígono como `GEOGRAPHY`, para o mapa no Looker Studio. Detalhes em `docs/roadmap.md`, "Planejado: mapa das zonas".
+- **Mapa das zonas (shapefile), V2 etapa 1:** `scripts/converter_shapefile.py` (pyshp + pyproj, só no grupo dev) converte o shapefile (EPSG:2263) em `taxi_zones.jsonl`, 1 zona por linha com o polígono em WKT WGS84. O arquivo é enviado à mão para `raw/misc/` (o job não o grava). A `bronze.taxi_zones` é uma tabela externa NDJSON sobre ele, e a `silver.dim_zonas` ganha `geometria` (`GEOGRAPHY`, `ST_UNION_AGG` por `location_id`, mantendo as 265 linhas), para o mapa no Looker Studio. **Pré-requisito:** sem o arquivo no bucket, a `dim_zonas` (e a gold que depende dela) falha.
 
 A ordem de implementação está na etapa 4 do `docs/roadmap.md`.
