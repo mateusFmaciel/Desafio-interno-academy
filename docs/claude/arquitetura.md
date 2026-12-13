@@ -74,7 +74,8 @@ gs://nyc-taxi-lab-dev-raw/
 
 > **Decisão de 2026-12-01:** o job **só ingere**. O parquet vai para o bucket **byte a byte como a TLC publica**, sem contrato de schema. Padronizar os tipos entre meses é trabalho do BigQuery (seção 6). Antes, o job reescrevia o arquivo com um contrato PyArrow. Esse código saiu.
 
-- **Dependências de produção:** `httpx` e `google-cloud-storage`. **Sem pyarrow e sem polars** (o pyarrow pode voltar se surgir uma necessidade real). O `duckdb` entra só no grupo `--dev`, para o gabarito local.
+- **Dependências de produção:** `httpx`, `google-cloud-storage`, `google-cloud-bigquery` e `duckdb`. **Sem pyarrow e sem polars** (o pyarrow pode voltar se surgir uma necessidade real).
+- **V2, carga na bronze JSON (`ingestion/bronze.py`):** com `--destino gcs`, cada mês novo (2011+) vira NDJSON gzip no DuckDB, com `dt`, `data_ingestao` e `payload` (chaves em minúsculas, porque o JSON do BigQuery é case-sensitive), e é carregado em `bronze.yellow_viagens$AAAAMM01` com `WRITE_TRUNCATE`. A carga acontece **antes** do upload do parquet, porque o parquet no bucket marca o mês como concluído: se a carga falhar, o mês é refeito na próxima execução. Configuração: `GCP_PROJECT`, `BQ_DATASET_BRONZE` (`bronze`), `BQ_TABLE_BRONZE` (`yellow_viagens`) e `DUCKDB_MEMORY_LIMIT` (`1GB`). `--sem-bronze` desliga a carga.
 - **Janela:**
   - com `--inicio AAAA-MM --fim AAAA-MM` (ou `INGESTAO_INICIO`/`INGESTAO_FIM`), processa exatamente esse período. É assim que o backfill roda.
   - sem argumentos, que é a execução agendada, processa os **últimos 5 meses** (catchup do atraso de publicação da TLC).

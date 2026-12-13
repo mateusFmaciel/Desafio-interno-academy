@@ -25,6 +25,12 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 | `test_site_fora_do_ar_na_conferencia_nunca_vira_mes_nao_publicado` | `tests/test_job.py` | Uma TLC fora do ar (5xx) no HEAD passar como "não publicado" e o job sair com 0 (cobre os dois modos) |
 | `test_falha_num_mes_nao_impede_os_outros_mas_sai_com_1` | `tests/test_job.py` | Um mês quebrado esconder os demais ou o job sair com 0 e soltar o Dataform |
 | `test_zonas_sao_gravadas_uma_vez` | `tests/test_job.py` | Rebaixar as zonas a cada execução ou gravá-las fora de `raw/misc/` |
+| `test_parquet_so_vai_para_o_destino_depois_da_carga_na_bronze` | `tests/test_job.py` | Um load que falhou deixar o mês no GCS e a próxima execução pulá-lo (a bronze ficaria sem o mês para sempre) |
+| `test_parquet_vira_ndjson_com_chaves_minusculas_e_timestamp_curto` | `tests/test_bronze.py` | O `payload` JSON (case-sensitive) ter `VendorID` e `vendorid` em meses diferentes, ou timestamps longos com nanossegundos |
+| `test_pasta_hive_do_caminho_nao_vira_coluna_no_payload` | `tests/test_bronze.py` | O DuckDB ler `dt=AAAA-MM-01` do caminho e criar no `payload` uma coluna que a TLC não publicou |
+| `test_nan_e_infinito_viram_null_para_o_json_ser_valido` | `tests/test_bronze.py` | Um `NaN` ou `Infinity` gravado cru pelo DuckDB (JSON inválido) fazer o BigQuery rejeitar o mês inteiro |
+| `test_carga_troca_so_a_particao_do_mes_com_payload_json` | `tests/test_bronze.py` | O load apagar a bronze inteira, duplicar o mês ou gravar o `payload` como `STRING` |
+| `test_tabela_da_bronze_vem_das_variaveis_de_ambiente` | `tests/test_bronze.py` | O Cloud Run Job carregar em outro projeto, dataset ou tabela que o configurado |
 | `test_desafio_sql_tem_as_nove_questoes_em_ordem` | `tests/test_gabarito.py` | Um marcador `-- Qn` mal escrito sumir com uma questão do gabarito |
 | `test_q4_nulo_falha_a_regra_correspondente` | `tests/test_gabarito.py` | Um campo nulo passar como válido (comparação com nulo não é verdadeira) |
 | `test_q4_corrida_com_varias_falhas_conta_uma_vez_nas_invalidas` | `tests/test_gabarito.py` | Somar as falhas no total de inválidas, que é de corridas distintas |
