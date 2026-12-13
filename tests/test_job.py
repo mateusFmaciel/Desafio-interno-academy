@@ -9,7 +9,7 @@ JAN_2022 = date(2022, 1, 1)
 FEV_2022 = date(2022, 2, 1)
 
 
-def rodar(tlc, raiz, meses, *, exigir_publicados=True, zonas=False):
+def rodar(tlc, raiz, meses, *, exigir_publicados=True, zonas=False, bronze=None):
     return executar(
         meses,
         http=tlc.cliente(),
@@ -17,7 +17,21 @@ def rodar(tlc, raiz, meses, *, exigir_publicados=True, zonas=False):
         exigir_publicados=exigir_publicados,
         esperar=lambda s: None,
         zonas=zonas,
+        bronze=bronze,
     )
+
+
+class BronzeFake:
+    """Anota (bytes do parquet, mês) de cada carga; com `falhar`, a carga levanta erro."""
+
+    def __init__(self, falhar=False):
+        self.falhar = falhar
+        self.cargas = []
+
+    def carregar(self, parquet, mes, *, agora):
+        if self.falhar:
+            raise RuntimeError("BigQuery fora do ar")
+        self.cargas.append((parquet.read_bytes(), mes))
 
 
 def logs(capsys) -> list[tuple[str, str]]:
@@ -115,3 +129,16 @@ def test_zonas_sao_gravadas_uma_vez(tlc, tmp_path):
 
     assert tlc.downloads() == [URL_ZONAS]
     assert (tmp_path / CAMINHO_ZONAS).read_bytes() == b"LocationID,Borough\n1,EWR\n"
+
+
+def test_parquet_so_vai_para_o_destino_depois_da_carga_na_bronze(tlc, tmp_path):
+    """Protege contra um load que falhou deixar o mês no GCS e a próxima execução pulá-lo."""
+    tlc.responder(url_mes(JAN_2022), (200, b"parquet"))
+
+    assert rodar(tlc, tmp_path, [JAN_2022], bronze=BronzeFake(falhar=True)) == 1
+    assert arquivos(tmp_path) == []  # sem o parquet no destino, o mês será refeito
+
+    bronze = BronzeFake()
+    assert rodar(tlc, tmp_path, [JAN_2022], bronze=bronze) == 0
+    assert bronze.cargas == [(b"parquet", JAN_2022)]
+    assert arquivos(tmp_path) == [caminho_destino(JAN_2022)]

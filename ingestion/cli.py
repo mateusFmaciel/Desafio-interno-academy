@@ -2,6 +2,8 @@
 
 Cada argumento também vem de variável de ambiente, que é como o Cloud Run Job recebe
 configuração. Sem período, roda a janela móvel (execução agendada pelo Workflows).
+Com `--destino gcs`, cada mês novo também é carregado na bronze do BigQuery (V2), a
+menos que se passe `--sem-bronze`.
 """
 
 import argparse
@@ -11,6 +13,7 @@ from pathlib import Path
 
 import httpx
 
+from ingestion.bronze import CargaBronze
 from ingestion.destino import DestinoGcs, DestinoLocal
 from ingestion.job import executar
 from ingestion.log import log
@@ -34,6 +37,18 @@ def ler_argumentos(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--bucket", default=env("GCS_BUCKET"), help="bucket com --destino gcs")
     parser.add_argument("--sem-zonas", action="store_true", help="não ingere as zonas")
+    # Bronze no BigQuery (só com --destino gcs). Sem GCP_PROJECT, vale o projeto do ADC.
+    parser.add_argument("--projeto", default=env("GCP_PROJECT"), help="projeto do BigQuery")
+    parser.add_argument("--dataset-bronze", default=env("BQ_DATASET_BRONZE", "bronze"))
+    parser.add_argument("--tabela-bronze", default=env("BQ_TABLE_BRONZE", "yellow_viagens"))
+    parser.add_argument(
+        "--memoria-duckdb",
+        default=env("DUCKDB_MEMORY_LIMIT", "1GB"),
+        help="memory_limit do DuckDB; deixe folga para o /tmp, que no Cloud Run é RAM",
+    )
+    parser.add_argument(
+        "--sem-bronze", action="store_true", help="só grava o parquet, sem carregar o BigQuery"
+    )
     return parser.parse_args(argv)
 
 
@@ -60,6 +75,14 @@ def main(argv: list[str] | None = None) -> int:
         destino = DestinoGcs(args.bucket)
     else:
         destino = DestinoLocal(Path(args.raiz_local))
+    bronze = None
+    if args.destino == "gcs" and not args.sem_bronze:
+        bronze = CargaBronze(
+            projeto=args.projeto,
+            dataset=args.dataset_bronze,
+            tabela=args.tabela_bronze,
+            memoria=args.memoria_duckdb,
+        )
 
     # Período informado à mão: um mês que não existe no site é erro (o job falha antes
     # de baixar). Janela móvel agendada: o mês recente pode só não ter sido publicado.
@@ -71,4 +94,5 @@ def main(argv: list[str] | None = None) -> int:
             destino=destino,
             exigir_publicados=exigir_publicados,
             zonas=not args.sem_zonas,
+            bronze=bronze,
         )

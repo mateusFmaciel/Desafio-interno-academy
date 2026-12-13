@@ -1,21 +1,34 @@
 """Orquestra a ingestão: confere o período, depois baixa zonas + meses que faltam.
 
-O job só ingere: o arquivo da TLC vai para o destino exatamente como foi publicado.
-Padronizar o schema entre meses é trabalho do BigQuery (docs/arquitetura.md, seção 6).
+O arquivo da TLC vai para o destino exatamente como foi publicado. Com `bronze` (V2), o
+mesmo Parquet também vira NDJSON e é carregado na partição do mês no BigQuery, antes do
+upload: o Parquet no destino é a marca de "mês concluído" (docs/claude/arquitetura.md).
 """
 
 import tempfile
 import time
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Protocol
 
 import httpx
 
-from ingestion.caminhos import CAMINHO_ZONAS, URL_ZONAS, caminho_destino, nome_arquivo, url_mes
+from ingestion.caminhos import (
+    CAMINHO_ZONAS,
+    URL_ZONAS,
+    caminho_destino,
+    eh_legado,
+    nome_arquivo,
+    url_mes,
+)
 from ingestion.destino import Destino
 from ingestion.download import ErroDownload, baixar, existe_na_origem
 from ingestion.log import log
+
+
+class Bronze(Protocol):
+    def carregar(self, parquet: Path, mes: date, *, agora: datetime) -> None: ...
 
 
 def ingerir_mes(
@@ -25,10 +38,20 @@ def ingerir_mes(
     destino: Destino,
     pasta: Path,
     esperar: Callable[[float], None],
+    bronze: Bronze | None = None,
+    agora: datetime | None = None,
 ) -> bool:
     caminho = caminho_destino(mes)
     arquivo = pasta / nome_arquivo(mes)
     baixar(url_mes(mes), arquivo, http, esperar=esperar)
+    if bronze is not None:
+        if eh_legado(mes):
+            # 2009–2010 não têm LocationID: ficam fora da bronze no nível 1.
+            log("INFO", "mês legado fica fora da bronze", mes=f"{mes:%Y-%m}")
+        else:
+            # Antes do upload: se a carga falhar, o mês não fica no destino e é refeito.
+            bronze.carregar(arquivo, mes, agora=agora or datetime.now(UTC))
+            log("INFO", "mês carregado na bronze", mes=f"{mes:%Y-%m}")
     destino.enviar(arquivo, caminho)
     log("INFO", "mês gravado", mes=f"{mes:%Y-%m}", caminho=caminho, bytes=arquivo.stat().st_size)
     return True
@@ -56,6 +79,7 @@ def executar(
     exigir_publicados: bool,
     esperar: Callable[[float], None] = time.sleep,
     zonas: bool = True,
+    bronze: Bronze | None = None,
 ) -> int:
     """Processa o período e devolve o exit code: 0 sem falha real, 1 com falha.
 
@@ -69,6 +93,7 @@ def executar(
        exit code 1 faz o Cloud Workflows parar antes do Dataform.
     """
     rotulo = {mes: f"{mes:%Y-%m}" for mes in meses}
+    agora = datetime.now(UTC)  # o mesmo data_ingestao para todos os meses da execução
     log(
         "INFO",
         "ingestão iniciada",
@@ -120,7 +145,13 @@ def executar(
             (
                 rotulo[mes],
                 lambda p, mes=mes: ingerir_mes(
-                    mes, http=http, destino=destino, pasta=p, esperar=esperar
+                    mes,
+                    http=http,
+                    destino=destino,
+                    pasta=p,
+                    esperar=esperar,
+                    bronze=bronze,
+                    agora=agora,
                 ),
             )
         )
