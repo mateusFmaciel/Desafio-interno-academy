@@ -7,7 +7,8 @@ config {
   columns: {
     location_id: "LocationID da TLC (1 a 265).",
     eh_aeroporto: "service_zone em Airports (JFK 132, LaGuardia 138) ou EWR (1).",
-    eh_desconhecida: "264 (Unknown), 265 (Outside of NYC) ou ID ausente do CSV."
+    eh_desconhecida: "264 (Unknown), 265 (Outside of NYC) ou ID ausente do CSV.",
+    geometria: "Polígono da zona (GEOGRAPHY, WGS84), unido por location_id a partir do shapefile. NULL em 264 e 265, que não têm polígono, e em WKT inválido."
   }
 }
 
@@ -17,7 +18,17 @@ SELECT
   COALESCE(z.Zone, 'Desconhecida') AS zona,
   COALESCE(z.service_zone, 'Desconhecida') AS service_zone,
   COALESCE(z.service_zone IN ('Airports', 'EWR'), FALSE) AS eh_aeroporto,
-  (id IN (264, 265) OR z.LocationID IS NULL) AS eh_desconhecida
+  (id IN (264, 265) OR z.LocationID IS NULL) AS eh_desconhecida,
+  g.geometria
 FROM UNNEST(GENERATE_ARRAY(1, 265)) AS id
 LEFT JOIN ${ref("taxi_zone_lookup")} AS z
   ON z.LocationID = id
+-- Agregado antes do join: uma zona com mais de um registro no shapefile não duplica linha.
+LEFT JOIN (
+  SELECT
+    location_id,
+    ST_UNION_AGG(SAFE.ST_GEOGFROMTEXT(wkt, make_valid => TRUE)) AS geometria
+  FROM ${ref("taxi_zones")}
+  GROUP BY location_id
+) AS g
+  ON g.location_id = id

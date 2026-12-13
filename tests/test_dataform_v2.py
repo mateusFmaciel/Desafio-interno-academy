@@ -245,3 +245,41 @@ def test_metricas_compartilhadas_da_gold_nunca_ficam_nulas():
     somas = re.findall(r"SUM\(", metricas)
     assert len(somas) == 1  # todas as somas passam pelo helper `soma`
     assert "`COALESCE(SUM(IF(${se(condicao)}, ${expr}, 0)), 0)`" in metricas
+
+
+# --- 4. zonas com geometria (V2, etapa 1) ---------------------------------------------------
+
+
+def test_bronze_taxi_zones_e_tabela_externa_sobre_o_ndjson_das_zonas():
+    """Protege contra a bronze ler outro arquivo ou formato, ou perder o WKT das zonas."""
+    sqlx = ler(DATAFORM / "definitions" / "bronze" / "taxi_zones.sqlx")
+    for trecho in ['type: "operations"', 'schema: "bronze"', 'name: "taxi_zones"']:
+        assert trecho in sqlx
+    assert "hasOutput: true" in sqlx and 'tags: ["bronze"]' in sqlx
+    assert "CREATE OR REPLACE EXTERNAL TABLE ${self()}" in sqlx
+    assert "format = 'NEWLINE_DELIMITED_JSON'" in sqlx
+    uri = "gs://${dataform.projectConfig.vars.gcs_bucket}/raw/misc/taxi_zones.jsonl"
+    assert f"uris = ['{uri}']" in sqlx
+    colunas = re.findall(r"^\s+(\w+) (INT64|STRING|FLOAT64),?$", sqlx, re.M)
+    assert colunas == [
+        ("location_id", "INT64"),
+        ("borough", "STRING"),
+        ("zone", "STRING"),
+        ("shape_leng", "FLOAT64"),
+        ("shape_area", "FLOAT64"),
+        ("wkt", "STRING"),
+    ]
+
+
+def test_dim_zonas_une_os_poligonos_por_zona_sem_mudar_as_265_linhas():
+    """Protege contra a geometria duplicar zonas na dim_zonas (e na gold) ou derrubar o join."""
+    sqlx = ler(SILVER_DEFS / "dim_zonas.sqlx")
+    # A base continua sendo os 265 IDs; a geometria entra por LEFT JOIN já agregada.
+    assert "FROM UNNEST(GENERATE_ARRAY(1, 265)) AS id" in sqlx
+    geo = re.search(r"LEFT JOIN \((.*?)\) AS g\s+ON g\.location_id = id", sqlx, re.S)
+    assert geo, "a geometria precisa entrar num LEFT JOIN agregado, ligado por location_id"
+    subconsulta = geo.group(1)
+    assert "ST_UNION_AGG(SAFE.ST_GEOGFROMTEXT(wkt, make_valid => TRUE)) AS geometria" in subconsulta
+    assert 'FROM ${ref("taxi_zones")}' in subconsulta
+    assert "GROUP BY location_id" in subconsulta
+    assert "g.geometria" in sqlx
