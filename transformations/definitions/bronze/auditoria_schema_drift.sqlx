@@ -1,0 +1,33 @@
+config {
+  type: "operations",
+  schema: "bronze",
+  name: "auditoria_schema_drift",
+  hasOutput: true,
+  tags: ["bronze"],
+  description: "Schema drift por mês (dt): ERRO_COLUNA_CRITICA (chave crítica ausente no payload) ou AVISO_COLUNA_EXTRA (chave fora do contrato). Só registra, não trava a execução. Fica a primeira detecção de cada drift."
+}
+
+js {
+  const { auditoriaSchemaDrift } = require("includes/bronze");
+  const { filtroJanela } = require("includes/silver");
+  const vars = dataform.projectConfig.vars;
+}
+
+-- Ambiente novo: cria a tabela. No dev ela já existe, com o mesmo schema da V1.
+CREATE TABLE IF NOT EXISTS ${self()} (
+  dt DATE,
+  status STRING,
+  colunas_faltantes STRING,
+  colunas_extras STRING,
+  detectado_em TIMESTAMP
+)
+PARTITION BY dt
+OPTIONS (description = 'Schema drift da bronze por mês (dt), a partir de JSON_KEYS(payload).')
+
+---
+
+${auditoriaSchemaDrift({
+  bronze: ref("bronze", "yellow_viagens"),
+  auditoria: self(),
+  janela: filtroJanela("dt", vars.data_inicio, vars.data_fim),
+})}

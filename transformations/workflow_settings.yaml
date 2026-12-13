@@ -13,6 +13,6 @@ vars:
   data_inicio: "2026-08-01"
   data_fim: "2026-09-01"
   gcs_bucket: nyc-taxi-lab-dev-raw
-  # "true" só na janela móvel agendada: a bronze pula o mês ainda não publicado (sem
-  # arquivo no GCS) e as assertions cobram só os meses carregados. Backfill: sempre "false".
+  # "true" só na janela móvel agendada: as assertions cobram só os meses que o job carregou
+  # na bronze (o mês ainda não publicado pela TLC fica de fora). Backfill: sempre "false".
   ignorar_ausentes: "false"

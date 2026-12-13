@@ -1,5 +1,6 @@
 """V2 do Dataform (transformations/): contrato híbrido, staging única da silver e assertions
-da gold por janela.
+da gold por janela. Na bronze NDJSON (V2), a bronze é só `declaration` (quem grava é o job),
+o drift sai de JSON_KEYS(payload) e a silver extrai o payload com funções LAX_*.
 
 Testes de estrutura sobre o código-fonte, sem Node, Docker nem GCP: o `dataform compile`
 prova que o grafo e o SQL montam, e só a execução no BigQuery prova o comportamento.
@@ -16,6 +17,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 DATAFORM = RAIZ / "transformations"
 CONTRATO = DATAFORM / "includes" / "contrato.js"
 BRONZE_JS = DATAFORM / "includes" / "bronze.js"
+BRONZE_DEFS = DATAFORM / "definitions" / "bronze"
 SILVER_JS = DATAFORM / "includes" / "silver.js"
 GOLD_JS = DATAFORM / "includes" / "gold.js"
 SILVER_DEFS = DATAFORM / "definitions" / "silver"
@@ -23,14 +25,15 @@ GOLD_DEFS = DATAFORM / "definitions" / "gold"
 ASSERTIONS = DATAFORM / "definitions" / "assertions"
 MIGRACAO = RAIZ / "sql" / "migracao_silver_v2.sql"
 
+# Chaves do payload JSON: em minúsculas, como o job grava (o JSON é case-sensitive).
 CRITICAS = {
-    "VendorID",
+    "vendorid",
     "tpep_pickup_datetime",
     "tpep_dropoff_datetime",
     "passenger_count",
     "trip_distance",
-    "PULocationID",
-    "DOLocationID",
+    "pulocationid",
+    "dolocationid",
     "payment_type",
     "fare_amount",
     "tip_amount",
@@ -38,7 +41,7 @@ CRITICAS = {
 }
 # As 9 opcionais que nenhuma tabela da gold usa (só a bronze guarda).
 FORA_DA_SILVER = {
-    "RatecodeID",
+    "ratecodeid",
     "store_and_fwd_flag",
     "extra",
     "mta_tax",
@@ -89,48 +92,44 @@ def test_contrato_separa_11_criticas_de_10_opcionais():
     assert opcionais == FORA_DA_SILVER | {"cbd_congestion_fee"}
 
 
-def test_procedure_le_o_information_schema_uma_vez_por_mes():
-    """Protege contra consultar o INFORMATION_SCHEMA mais de uma vez por mês."""
-    assert ler(BRONZE_JS).count("INFORMATION_SCHEMA.COLUMNS") == 1
+def test_bronze_yellow_viagens_e_so_declaration():
+    """Protege contra o Dataform voltar a criar ou carregar a bronze que o job grava."""
+    sqlx = ler(BRONZE_DEFS / "yellow_viagens.sqlx")
+    assert 'type: "declaration"' in sqlx
+    assert 'schema: "bronze"' in sqlx and 'name: "yellow_viagens"' in sqlx
+    for carga in ["CREATE ", "INSERT", "CALL", "LOAD DATA", "PROCEDURE"]:
+        assert carga not in sqlx, carga
+    # A procedure de carga mensal (LOAD DATA + SAFE_CAST) saiu do includes/bronze.js.
+    for carga in ["LOAD DATA", "PROCEDURE", "CALL "]:
+        assert carga not in ler(BRONZE_JS), carga
 
 
-def test_critica_ausente_registra_a_auditoria_e_para_antes_de_gravar_a_bronze():
-    """Protege contra gravar na bronze um mês sem coluna crítica, ou parar sem deixar registro."""
-    procedure = ler(BRONZE_JS)
-    erro = bloco_if(procedure, "criticas_faltantes IS NOT NULL")
-    assert "'ERRO_COLUNA_CRITICA'" in erro
-    # Primeiro grava a auditoria (fora de transação, persiste), depois para.
-    assert erro.index("INSERT INTO") < erro.index("RAISE")
-    # A checagem vem antes da transação que troca a partição da bronze.
-    assert procedure.index("IF criticas_faltantes IS NOT NULL") < procedure.index(
-        "BEGIN TRANSACTION"
-    )
+def test_auditoria_compara_as_chaves_do_payload_com_o_contrato_na_janela():
+    """Protege contra o drift deixar de ser registrado, ou ler a bronze fora da janela."""
+    auditoria = ler(BRONZE_JS)
+    assert "UNNEST(JSON_KEYS(payload, 1)) AS chave" in auditoria
+    assert "WHERE ${janela}" in auditoria
+    assert "${contratoComoArray()}" in auditoria
+    for status in ["'ERRO_COLUNA_CRITICA'", "'AVISO_COLUNA_EXTRA'"]:
+        assert status in auditoria
+    # Rodar a mesma janela de novo não duplica o registro.
+    assert "WHERE NOT EXISTS" in auditoria
 
 
-def test_coluna_extra_registra_aviso_e_a_carga_segue():
-    """Protege contra uma coluna nova da TLC voltar a travar o pipeline inteiro."""
-    procedure = ler(BRONZE_JS)
-    aviso = bloco_if(procedure, "colunas_extras IS NOT NULL")
-    assert "'AVISO_COLUNA_EXTRA'" in aviso
-    assert "RAISE" not in aviso
-    # O fail-fast antigo (qualquer coluna fora do contrato derrubava a carga) saiu.
-    assert "fora_do_contrato" not in procedure
-    assert "Colunas fora do contrato" not in procedure
-
-
-def test_opcional_ausente_vira_null_na_bronze():
-    """Protege contra a carga falhar num mês de era antiga, sem as colunas novas."""
-    assert "FORMAT('CAST(NULL AS %s)', a.tipo)" in ler(BRONZE_JS)
+def test_drift_registra_e_nao_trava_a_execucao():
+    """Protege contra uma coluna nova ou ausente da TLC voltar a parar o pipeline inteiro."""
+    auditoria = ler(BRONZE_JS) + ler(BRONZE_DEFS / "auditoria_schema_drift.sqlx")
+    assert "RAISE" not in auditoria and "ASSERT" not in auditoria
 
 
 def test_tabela_de_auditoria_do_schema_drift():
     """Protege contra mudar o schema da auditoria_schema_drift que o Looker ou a governança leem."""
-    bronze = ler(DATAFORM / "definitions" / "bronze" / "yellow_viagens.sqlx")
+    sqlx = ler(BRONZE_DEFS / "auditoria_schema_drift.sqlx")
+    assert 'type: "operations"' in sqlx and "hasOutput: true" in sqlx
+    assert 'tags: ["bronze"]' in sqlx  # sem a tag, o Workflow nunca a executa
+    assert 'ref("bronze", "yellow_viagens")' in sqlx
     ddl = re.search(
-        r"CREATE TABLE IF NOT EXISTS `\$\{dataset\}\.auditoria_schema_drift` "
-        r"\((.*?)\)\nPARTITION BY dt",
-        bronze,
-        re.S,
+        r"CREATE TABLE IF NOT EXISTS \$\{self\(\)\} \((.*?)\)\nPARTITION BY dt", sqlx, re.S
     )
     assert ddl, "auditoria_schema_drift precisa ser criada e particionada por dt"
     colunas = re.findall(r"(\w+) (DATE|STRING|TIMESTAMP)", ddl.group(1))
@@ -150,6 +149,22 @@ def test_silver_tipa_so_as_criticas_e_o_cbd():
     """Protege contra a silver voltar a ler as 9 colunas que a gold não usa."""
     da_bronze = {coluna for coluna, _, _ in tipagem_silver()}
     assert da_bronze == CRITICAS | {"cbd_congestion_fee"}
+
+
+def test_staging_extrai_cada_campo_do_payload_com_funcao_tolerante():
+    """Protege contra um tipo inesperado no JSON derrubar a silver, ou ler o payload todo."""
+    silver = ler(SILVER_JS)
+    extracao = re.search(r"const EXTRACAO = \{(.*?)\n\};", silver, re.S).group(1)
+    assert "INT64: (chave) => `LAX_INT64(payload.${chave})`" in extracao
+    assert "FLOAT64: (chave) => `LAX_FLOAT64(payload.${chave})`" in extracao
+    assert (
+        "TIMESTAMP: (chave) => `SAFE_CAST(JSON_VALUE(payload.${chave}) AS TIMESTAMP)`" in extracao
+    )
+    assert {tipo for _, _, tipo in tipagem_silver()} <= set(
+        re.findall(r"(\w+): \(chave\)", extracao)
+    )
+    # Só as 12 chaves da TIPAGEM_SILVER: nada de SAFE_CAST de coluna nem do payload inteiro.
+    assert "SAFE_CAST(${coluna}" not in silver and "JSON_KEYS" not in silver
 
 
 def test_so_a_staging_le_a_bronze():
@@ -200,7 +215,7 @@ def test_migracao_remove_da_silver_as_9_colunas_fora_da_gold():
     for tabela in ["yellow_viagens", "yellow_viagens_quarentena"]:
         bloco = migracao.split(f"mateus_silver.{tabela}\n")[1].split(";")[0]
         removidas = set(re.findall(r"DROP COLUMN IF EXISTS (\w+)", bloco))
-        assert removidas == {"ratecode_id"} | (FORA_DA_SILVER - {"RatecodeID"})
+        assert removidas == {"ratecode_id"} | (FORA_DA_SILVER - {"ratecodeid"})
 
 
 # --- 3. gold ---------------------------------------------------------------------------------
@@ -283,3 +298,4 @@ def test_dim_zonas_une_os_poligonos_por_zona_sem_mudar_as_265_linhas():
     assert 'FROM ${ref("taxi_zones")}' in subconsulta
     assert "GROUP BY location_id" in subconsulta
     assert "g.geometria" in sqlx
+

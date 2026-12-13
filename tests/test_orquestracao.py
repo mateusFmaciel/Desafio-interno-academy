@@ -530,16 +530,3 @@ def test_ignorar_ausentes_e_falso_por_padrao():
     settings = yaml.safe_load(SETTINGS.read_text(encoding="utf-8"))
 
     assert settings["vars"]["ignorar_ausentes"] == "false"
-
-
-def test_procedure_da_bronze_so_pula_arquivo_inexistente_com_a_flag():
-    """Protege contra a bronze engolir qualquer erro de carga (permissão, schema) como "ausente"."""
-    bronze = (RAIZ / "transformations" / "includes" / "bronze.js").read_text(encoding="utf-8")
-
-    assert "ignorar_ausentes BOOL" in bronze
-    tratamento = bronze[bronze.index("EXCEPTION WHEN ERROR THEN") :]
-    assert "IF ignorar_ausentes AND REGEXP_CONTAINS(" in tratamento
-    assert "RAISE;" in tratamento  # qualquer outro erro sobe intacto
-    assert "r'not found: uris|" in tratamento  # não "not found" solto (Bucket, Dataset...)
-    assert "meses_carregados = 0" in bronze  # bucket errado não vira "nada publicado"
-    assert "buraco no meio da janela" in bronze  # só o fim da janela pode faltar

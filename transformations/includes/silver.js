@@ -29,23 +29,34 @@ const REGRAS = [
   ["valor_extremo", "COALESCE(total_amount > 1000, FALSE)"],
 ];
 
-// Tipagem semântica da silver: [coluna da bronze, coluna da silver, tipo]. Só as 11 críticas
-// do contrato + cbd_congestion_fee (a única opcional que a gold usa). As outras 9 opcionais
-// ficam só na bronze: a silver não as lê, e a leitura da bronze cai de 21 para 12 colunas.
+// Tipagem semântica da silver: [chave do payload, coluna da silver, tipo]. Só as 11 críticas
+// do contrato + cbd_congestion_fee (a única opcional que a gold usa). As outras chaves ficam
+// só na bronze: a silver lê 12 subcolunas do payload, não o JSON inteiro.
 const TIPAGEM_SILVER = [
-  ["VendorID", "vendor_id", "INT64"],
+  ["vendorid", "vendor_id", "INT64"],
   ["tpep_pickup_datetime", "embarque", "TIMESTAMP"],
   ["tpep_dropoff_datetime", "desembarque", "TIMESTAMP"],
   ["passenger_count", "passenger_count", "INT64"],
   ["trip_distance", "trip_distance", "FLOAT64"],
-  ["PULocationID", "pu_location_id", "INT64"],
-  ["DOLocationID", "do_location_id", "INT64"],
+  ["pulocationid", "pu_location_id", "INT64"],
+  ["dolocationid", "do_location_id", "INT64"],
   ["payment_type", "payment_type", "INT64"],
   ["fare_amount", "fare_amount", "FLOAT64"],
   ["tip_amount", "tip_amount", "FLOAT64"],
   ["total_amount", "total_amount", "FLOAT64"],
   ["cbd_congestion_fee", "cbd_congestion_fee", "FLOAT64"],
 ];
+
+// Extração tolerante do payload JSON, por tipo: valor de tipo errado ou chave ausente vira
+// NULL (e cai na quarentena pelas regras), em vez de derrubar a execução. LAX_INT64 arredonda
+// um número fracionário, como o SAFE_CAST(FLOAT64 AS INT64) da V1 (passenger_count).
+// Timestamps chegam como texto AAAA-MM-DDTHH:MM:SS (ingestion/bronze.py).
+const EXTRACAO = {
+  INT64: (chave) => `LAX_INT64(payload.${chave})`,
+  FLOAT64: (chave) => `LAX_FLOAT64(payload.${chave})`,
+  TIMESTAMP: (chave) => `SAFE_CAST(JSON_VALUE(payload.${chave}) AS TIMESTAMP)`,
+  STRING: (chave) => `JSON_VALUE(payload.${chave})`,
+};
 
 // Colunas da silver (aprovadas e quarentena), na ordem: dt + as 12 tipadas + 2 derivadas.
 const COLUNAS_SILVER = [
@@ -100,13 +111,13 @@ function filtroJanela(coluna, inicio, fim) {
 
 // SELECT da staging da silver: as corridas deduplicadas da janela, já com
 // motivos_quarentena, a flag aprovada e linhas_na_chave (quantas linhas da bronze a chave da
-// Q5 tinha, para a auditoria_deduplicacao). A bronze é lida uma vez só, com 12 colunas.
+// Q5 tinha, para a auditoria_deduplicacao). A bronze é lida uma vez só, com 12 chaves do payload.
 function corridasClassificadas(bronze, inicio, fim) {
   const motivos = REGRAS.map(([nome, falha]) => `IF(${falha}, '${nome}', NULL)`).join(
     ",\n        "
   );
   const tipagem = TIPAGEM_SILVER.map(
-    ([coluna, nome, tipo]) => `SAFE_CAST(${coluna} AS ${tipo}) AS ${nome}`
+    ([chave, nome, tipo]) => `${EXTRACAO[tipo](chave)} AS ${nome}`
   ).join(",\n    ");
   return `
 WITH tipadas AS (

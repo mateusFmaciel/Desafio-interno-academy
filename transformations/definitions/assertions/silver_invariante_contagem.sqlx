@@ -29,7 +29,7 @@ bronze AS (
 ),
 -- Estrito (backfill): parte do calendário, então um mês da janela que não chegou à bronze
 -- também falha. Com ignorar_ausentes (janela móvel), o mês ainda não publicado foi pulado
--- de propósito pela procedure: cobra só os meses que estão na bronze.
+-- de propósito pelo job (pré-checagem na TLC): cobra só os meses que estão na bronze.
 meses AS (
   ${ignorar
     ? "SELECT dt FROM bronze"
