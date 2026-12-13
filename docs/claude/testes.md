@@ -98,13 +98,15 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 | `test_scheduler_autentica_com_oauth_no_fuso_de_sao_paulo_e_manda_entrada_vazia` | `tests/test_orquestracao.py` | O 401 do OIDC na API do Workflows, ou o cron mandar um período fixo |
 | `test_scripts_de_deploy_nao_fixam_projeto_nem_usam_chave` | `tests/test_orquestracao.py` | O deploy apontar para o projeto errado, usar chave JSON, esquecer o `WATERMARK_INICIAL` ou aceitá-lo fora do formato AAAA-MM |
 | `test_ignorar_ausentes_e_falso_por_padrao` | `tests/test_orquestracao.py` | Um backfill manual (sem a var) pular um mês ausente em vez de falhar |
-| `test_procedure_da_bronze_so_pula_arquivo_inexistente_com_a_flag` | `tests/test_orquestracao.py` | A `bronze` tratar qualquer erro de carga (permissão, schema) como "mês ausente" |
 | `test_contrato_separa_11_criticas_de_10_opcionais` | `tests/test_dataform_v2.py` | Uma coluna da `gold` virar opcional (sumir em silêncio) ou uma coluna de era virar crítica (travar a carga) |
-| `test_procedure_le_o_information_schema_uma_vez_por_mes` | `tests/test_dataform_v2.py` | Consultar o `INFORMATION_SCHEMA` mais de uma vez por mês (cada consulta cobra no mínimo 10 MB) |
-| `test_critica_ausente_registra_a_auditoria_e_para_antes_de_gravar_a_bronze` | `tests/test_dataform_v2.py` | Gravar na `bronze` um mês sem coluna crítica, ou parar sem deixar registro em `auditoria_schema_drift` |
-| `test_coluna_extra_registra_aviso_e_a_carga_segue` | `tests/test_dataform_v2.py` | Uma coluna nova da TLC voltar a travar o pipeline inteiro |
-| `test_opcional_ausente_vira_null_na_bronze` | `tests/test_dataform_v2.py` | A carga falhar num mês de era antiga, sem as colunas novas |
 | `test_tabela_de_auditoria_do_schema_drift` | `tests/test_dataform_v2.py` | Mudar o schema de `auditoria_schema_drift` que a governança lê |
+| `test_bronze_yellow_viagens_e_so_declaration` | `tests/test_dataform_v2.py` | O Dataform voltar a criar ou carregar a `bronze` que o job grava (duas fontes disputando a mesma tabela) |
+| `test_auditoria_compara_as_chaves_do_payload_com_o_contrato_na_janela` | `tests/test_dataform_v2.py` | O schema drift deixar de ser registrado, duplicar o registro ou ler a `bronze` fora da janela |
+| `test_drift_registra_e_nao_trava_a_execucao` | `tests/test_dataform_v2.py` | Uma coluna nova ou ausente da TLC voltar a parar o pipeline inteiro |
+| `test_assertion_falha_com_coluna_critica_ausente_na_janela` | `tests/test_dataform_v2.py` | Um mês sem coluna crítica chegar à `gold` com `NULL` aprovado (ex.: `payment_type`), ou um aviso de coluna nova bloquear o pipeline |
+| `test_gold_espera_a_assertion_da_coluna_critica` | `tests/test_dataform_v2.py` | A `gold` rodar com coluna crítica ausente: ela não lê a auditoria, então o `dependOnDependencyAssertions` sozinho não a bloquearia |
+| `test_staging_extrai_cada_campo_do_payload_com_funcao_tolerante` | `tests/test_dataform_v2.py` | Um tipo inesperado no JSON derrubar a `silver`, ou a staging ler o `payload` inteiro |
+| `test_migracao_cria_a_bronze_com_o_schema_e_a_particao_do_load_do_job` | `tests/test_dataform_v2.py` | O load do job falhar por schema ou partição diferentes da tabela criada pela migração |
 | `test_silver_tipa_so_as_criticas_e_o_cbd` | `tests/test_dataform_v2.py` | A `silver` voltar a ler as 9 colunas que a `gold` não usa |
 | `test_so_a_staging_le_a_bronze` | `tests/test_dataform_v2.py` | A `silver` voltar a ler a `bronze` três vezes por execução |
 | `test_tabelas_da_silver_leem_a_staging_na_janela` | `tests/test_dataform_v2.py` | Apagar a janela da `silver` com a staging expirada ou de outra janela (a trava vem antes do `DELETE`), ou inserir a staging sem filtrar a janela |
