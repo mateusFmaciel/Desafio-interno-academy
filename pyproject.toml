@@ -12,6 +12,8 @@ dependencies = [
 [dependency-groups]
 dev = [
     "duckdb>=2.0.1",
+    "pyproj>=3.8.0",
+    "pyshp>=3.1.14",
     "pytest>=8",
     "pyyaml>=6.0.4",
     "ruff>=0.6",
