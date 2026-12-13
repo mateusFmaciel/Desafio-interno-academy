@@ -6,6 +6,8 @@ config {
   name: "qualidade_mensal",
   tags: ["gold"],
   dependOnDependencyAssertions: true,
+  // A gold não lê a auditoria da bronze: sem isto, coluna crítica ausente não a bloquearia.
+  dependencies: ["bronze_sem_coluna_critica_ausente"],
   bigquery: { partitionBy: "dt" },
   description: "Funil de qualidade por mês e fornecedor (Q1, Q4, Q5 e Relatório 2): bronze → deduplicação → quarentena → aprovadas, e quantas corridas quebram cada regra. % de quarentena (0–100) = 100 * qtd_quarentena / linhas_unicas, calculado no Looker Studio.",
   columns: {

@@ -6,6 +6,8 @@ config {
   name: "pagamentos_mensal",
   tags: ["gold"],
   dependOnDependencyAssertions: true,
+  // A gold não lê a auditoria da bronze: sem isto, coluna crítica ausente não a bloquearia.
+  dependencies: ["bronze_sem_coluna_critica_ausente"],
   bigquery: { partitionBy: "dt" },
   description: "Corridas e receita por mês e meio de pagamento (Q3; Flex Fare em destaque no Relatório 1). Métricas sem sufixo: só aprovadas. Sufixo _todas: aprovadas + quarentena (Q3 pede todas as corridas).",
   columns: {

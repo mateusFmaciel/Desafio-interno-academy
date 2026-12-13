@@ -6,6 +6,8 @@ config {
   name: "perfil_horario",
   tags: ["gold"],
   dependOnDependencyAssertions: true,
+  // A gold não lê a auditoria da bronze: sem isto, coluna crítica ausente não a bloquearia.
+  dependencies: ["bronze_sem_coluna_critica_ausente"],
   bigquery: { partitionBy: "dt" },
   description: "Corridas aprovadas por dia de embarque e hora (Q7 e mapa de calor dia da semana × hora). O grão tem a data (não só o dia da semana) para a Q7 achar a hora de pico dentro do dia de pico; o Looker agrega por dia_semana.",
   columns: {

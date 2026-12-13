@@ -7,6 +7,8 @@ config {
   tags: ["gold"],
   // Só roda depois que as assertions da silver (invariante, chave da Q5...) passam.
   dependOnDependencyAssertions: true,
+  // A gold não lê a auditoria da bronze: sem isto, coluna crítica ausente não a bloquearia.
+  dependencies: ["bronze_sem_coluna_critica_ausente"],
   bigquery: { partitionBy: "dt" },
   description: "KPIs por dia de embarque (Q2, Q7 e cartões executivos). Métricas sem sufixo: só corridas aprovadas. Sufixo _todas: aprovadas + quarentena (todas as corridas deduplicadas, para Q2 e Q5). Só somas e contagens: médias e % são calculados no Looker Studio.",
   columns: {

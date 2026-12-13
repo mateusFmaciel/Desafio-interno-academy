@@ -299,3 +299,25 @@ def test_dim_zonas_une_os_poligonos_por_zona_sem_mudar_as_265_linhas():
     assert "GROUP BY location_id" in subconsulta
     assert "g.geometria" in sqlx
 
+
+ASSERTION_CRITICA = "bronze_sem_coluna_critica_ausente"
+
+
+def test_assertion_falha_com_coluna_critica_ausente_na_janela():
+    """Protege contra um mês sem coluna crítica chegar à gold com NULL aprovado (payment_type)."""
+    sqlx = ler(ASSERTIONS / f"{ASSERTION_CRITICA}.sqlx")
+    assert 'type: "assertion"' in sqlx and f'name: "{ASSERTION_CRITICA}"' in sqlx
+    assert 'tags: ["bronze"]' in sqlx  # sem a tag, o Workflow nunca a executa
+    assert 'FROM ${ref("auditoria_schema_drift")}' in sqlx
+    assert 'filtroJanela("dt", vars.data_inicio, vars.data_fim)' in sqlx
+    assert "status = 'ERRO_COLUNA_CRITICA'" in sqlx
+    assert "AVISO_COLUNA_EXTRA" not in sqlx  # coluna nova não bloqueia nada
+
+
+@pytest.mark.parametrize("tabela", TABELAS_GOLD)
+def test_gold_espera_a_assertion_da_coluna_critica(tabela):
+    """Protege contra a gold rodar com coluna crítica ausente: a gold não lê a auditoria."""
+    config = ler(GOLD_DEFS / f"{tabela}.sqlx").split("\n}\n")[0]
+    dependencias = re.search(r"dependencies: \[(.*?)\]", config)
+    assert dependencias, f"{tabela} precisa de dependencies"
+    assert f'"{ASSERTION_CRITICA}"' in dependencias.group(1)

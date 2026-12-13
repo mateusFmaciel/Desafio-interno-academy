@@ -1,0 +1,19 @@
+config {
+  type: "assertion",
+  name: "bronze_sem_coluna_critica_ausente",
+  tags: ["bronze"],
+  description: "Nenhum mês da janela tem ERRO_COLUNA_CRITICA em bronze.auditoria_schema_drift. Devolve os meses sem uma chave crítica no payload. A bronze já está salva (a auditoria só registra); quem fica bloqueada é a gold, que lista esta assertion em dependencies."
+}
+
+js {
+  const { filtroJanela } = require("includes/silver");
+  const vars = dataform.projectConfig.vars;
+}
+
+-- Só a coluna crítica inteira ausente do schema do mês bloqueia. Com o LAX_* da silver, sem
+-- payment_type, vendorid, fare_amount ou tip_amount a corrida chegaria aprovada com NULL na
+-- gold. Coluna nova (o aviso de coluna extra) não bloqueia nada.
+SELECT dt, colunas_faltantes, colunas_extras, detectado_em
+FROM ${ref("auditoria_schema_drift")}
+WHERE ${filtroJanela("dt", vars.data_inicio, vars.data_fim)}
+  AND status = 'ERRO_COLUNA_CRITICA'
