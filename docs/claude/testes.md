@@ -26,6 +26,7 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 | `test_falha_num_mes_nao_impede_os_outros_mas_sai_com_1` | `tests/test_job.py` | Um mês quebrado esconder os demais ou o job sair com 0 e soltar o Dataform |
 | `test_zonas_sao_gravadas_uma_vez` | `tests/test_job.py` | Rebaixar as zonas a cada execução ou gravá-las fora de `raw/misc/` |
 | `test_parquet_so_vai_para_o_destino_depois_da_carga_na_bronze` | `tests/test_job.py` | Um load que falhou deixar o mês no GCS e a próxima execução pulá-lo (a bronze ficaria sem o mês para sempre) |
+| `test_mes_legado_vai_para_a_bronze_e_para_o_prefixo_legado` | `tests/test_job.py` | O legado 2009–2010 voltar a ficar fora da bronze, ou o parquet dele sair do prefixo `raw/yellow_legacy/` |
 | `test_parquet_vira_ndjson_com_chaves_minusculas_e_timestamp_curto` | `tests/test_bronze.py` | O `payload` JSON (case-sensitive) ter `VendorID` e `vendorid` em meses diferentes, ou timestamps longos com nanossegundos |
 | `test_pasta_hive_do_caminho_nao_vira_coluna_no_payload` | `tests/test_bronze.py` | O DuckDB ler `dt=AAAA-MM-01` do caminho e criar no `payload` uma coluna que a TLC não publicou |
 | `test_nan_e_infinito_viram_null_para_o_json_ser_valido` | `tests/test_bronze.py` | Um `NaN` ou `Infinity` gravado cru pelo DuckDB (JSON inválido) fazer o BigQuery rejeitar o mês inteiro |
@@ -82,11 +83,11 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 | `test_agendado_sem_candidatos_nem_consulta_a_tlc` | `tests/test_orquestracao.py` | Fazer `HEAD` (ou rodar o job) quando o watermark já está em dia ou à frente do relógio |
 | `test_agendado_atravessa_a_virada_do_ano` | `tests/test_orquestracao.py` | Errar o mês seguinte a dezembro (2026-12 → 2027-01) |
 | `test_workspace_existente_sem_arquivo_usa_o_watermark_inicial` | `tests/test_orquestracao.py` | Depender do código de erro do `readFile` para arquivo ausente (a existência vem do `queryDirectoryContents`) |
-| `test_watermark_invalido_falha_sem_rodar_nada` | `tests/test_orquestracao.py` | Um watermark adulterado, malformado, que não é texto ou abaixo de 2010-12 (o agendado buscaria o legado) virar uma janela absurda |
+| `test_watermark_invalido_falha_sem_rodar_nada` | `tests/test_orquestracao.py` | Um watermark adulterado, malformado, que não é texto ou anterior a 2009-01 (a TLC não tem esse mês) virar uma janela absurda |
 | `test_sem_watermark_usa_o_inicial_e_cria_o_workspace_de_estado` | `tests/test_orquestracao.py` | A 1ª execução agendada falhar porque o workspace `estado-scheduler` e o `watermark.json` ainda não existem |
 | `test_backfill_manual_esparso_nao_le_nem_grava_o_watermark` | `tests/test_orquestracao.py` | Um backfill histórico (ex.: 2015) mexer no ponteiro do agendamento |
-| `test_backfill_antes_de_2011_e_bloqueado` | `tests/test_orquestracao.py` | Baixar o legado 2009–2010 (`raw/yellow_legacy/`), que quebra a `bronze` |
-| `test_backfill_a_partir_de_2011_01_e_aceito` | `tests/test_orquestracao.py` | O bloqueio do legado barrar também o 1º mês da era 2011+ |
+| `test_backfill_antes_de_2009_e_bloqueado` | `tests/test_orquestracao.py` | Pedir à TLC um mês anterior a 2009-01, que nunca existiu |
+| `test_backfill_do_legado_a_partir_de_2009_01_e_aceito` | `tests/test_orquestracao.py` | O bloqueio barrar o legado 2009–2010, que a bronze NDJSON já aceita |
 | `test_backfill_manual_aceita_12_meses_e_recusa_13` | `tests/test_orquestracao.py` | Um intervalo manual acidental gigante estourar a cota do BigQuery (teto de 12 meses por execução) |
 | `test_branch_opcional_vira_o_gitcommitish_do_dataform` | `tests/test_orquestracao.py` | Testar uma branch do Dataform e, sem perceber, compilar a `main` (e o `WARNING` de branch fora da `main` sumir) |
 | `test_entrada_invalida_falha_antes_de_qualquer_chamada` | `tests/test_orquestracao.py` | Uma entrada malformada (período invertido, formato, sem fim, branch sem período ou suspeita, chave desconhecida como `brach`, tipo errado, não-objeto) disparar o job, o Dataform ou o watermark; e um typo como `{"data_inicio": ...}` cair no modo agendado |
@@ -107,6 +108,12 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 | `test_gold_espera_a_assertion_da_coluna_critica` | `tests/test_dataform_v2.py` | A `gold` rodar com coluna crítica ausente: ela não lê a auditoria, então o `dependOnDependencyAssertions` sozinho não a bloquearia |
 | `test_staging_extrai_cada_campo_do_payload_com_funcao_tolerante` | `tests/test_dataform_v2.py` | Um tipo inesperado no JSON derrubar a `silver`, ou a staging ler o `payload` inteiro |
 | `test_migracao_cria_a_bronze_com_o_schema_e_a_particao_do_load_do_job` | `tests/test_dataform_v2.py` | O load do job falhar por schema ou partição diferentes da tabela criada pela migração |
+| `test_cada_era_legada_tem_o_contrato_com_as_colunas_reais` | `tests/test_dataform_v2.py` | O legado gerar `ERRO_COLUNA_CRITICA` ou `AVISO_COLUNA_EXTRA` falsos todo mês (o contrato de 2009 e o de 2010 batem com o `DESCRIBE` real) |
+| `test_auditoria_escolhe_o_contrato_pela_era_do_mes` | `tests/test_dataform_v2.py` | Um mês de 2009 ser auditado com o contrato de 2011+, ou o contrário (o `CASE` de `eraDoMes` roda no DuckDB com as datas de borda) |
+| `test_pagamento_legado_mapeia_os_codigos_reais_de_2009_e_2010` | `tests/test_dataform_v2.py` | Os códigos `CSH`/`CRD` de 2010 (~14 M corridas/mês) virarem "Desconhecido", ou um pagamento nulo de 2011+ deixar de ser "Não informado" (avaliado no DuckDB) |
+| `test_fornecedor_legado_vira_o_codigo_da_tlc` | `tests/test_dataform_v2.py` | O `vendor_name`/`vendor_id` do legado (`CMT`, `VTS`, `DDS`) virar `NULL` na silver |
+| `test_campos_do_legado_entram_por_coalesce_depois_da_extracao` | `tests/test_dataform_v2.py` | Um campo de 2009/2010 (horários, tarifa, gorjeta, total) ficar `NULL`, ou um JSON `null` travar o `COALESCE` |
+| `test_zona_do_legado_sai_das_coordenadas_dentro_de_nyc_com_uma_zona_por_ponto` | `tests/test_dataform_v2.py` | O legado ficar sem zona, uma coordenada fora de NYC dar erro no `ST_GEOGPOINT`, os eixos trocarem, o join perder a otimização espacial ou um polígono sobreposto duplicar a corrida (guarda de texto: a semântica só se prova no BigQuery) |
 | `test_silver_tipa_so_as_criticas_e_o_cbd` | `tests/test_dataform_v2.py` | A `silver` voltar a ler as 9 colunas que a `gold` não usa |
 | `test_so_a_staging_le_a_bronze` | `tests/test_dataform_v2.py` | A `silver` voltar a ler a `bronze` três vezes por execução |
 | `test_tabelas_da_silver_leem_a_staging_na_janela` | `tests/test_dataform_v2.py` | Apagar a janela da `silver` com a staging expirada ou de outra janela (a trava vem antes do `DELETE`), ou inserir a staging sem filtrar a janela |

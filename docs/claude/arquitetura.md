@@ -35,7 +35,7 @@ flowchart LR
 |---|---|---|
 | **1 — MVP** (foco da apresentação) | **2021-01 até o último mês publicado**, com backfill inicial e catchup automático | O pipeline inteiro da seção 1, com deploy manual via `/deploy` (`gcloud run jobs deploy --source`) |
 | **2 — Deploy automatizado** | Igual ao nível 1 | `cloudbuild.yaml` com trigger no merge da `main`. O GitHub Actions fica só com o CI, sem credenciais da GCP. WIF é um extra opcional |
-| **3 — Expansão histórica** | 2020 → 2011 e, por último, o legado 2009–2010 | Tradução das eras de schema para o schema canônico. 2009–2010 não têm LocationID: a decisão entre point-in-polygon (GIS) e validade só pelas condições 1 a 4 fica para esse nível |
+| **3 — Expansão histórica** | 2020 → 2011 e, por último, o legado 2009–2010 | Tradução das eras de schema para o schema canônico. 2009–2010 não têm LocationID: **decidido point-in-polygon** na entrada da silver (`ST_CONTAINS` contra `dim_zonas.geometria`) |
 
 A validação do nível 1 usa **2022-01**: Q1–Q9 no BigQuery precisam bater com o gabarito do DuckDB (`docs/contexto/desafio-sql.md`).
 
@@ -116,6 +116,7 @@ gs://nyc-taxi-lab-dev-raw/
   - vem uma chave fora do contrato: `AVISO_COLUNA_EXTRA`. O valor dela já fica no `payload`, então dá para incorporá-la depois sem reingerir;
   - falta uma opcional: normal entre eras, vira `NULL` sem registro.
   - Custo: o `JSON_KEYS` lê o `payload` inteiro das partições da janela (~0,6 GiB/mês pelas contas de `memoria/v2.md`); `TABLESAMPLE` é uma otimização a medir no dev.
+- **Legado 2009–2010 (nível 3):** a auditoria cobra cada mês pelo contrato da sua era (`COLUNAS_ERA_2009`, `COLUNAS_ERA_2010` ou `COLUNAS_BRONZE`, escolhido por `eraDoMes(dt)`). A silver junta as chaves das 3 eras com `COALESCE` depois da extração, mapeia o fornecedor (`CMT`→1, `VTS`→2, `DDS`→3) e o pagamento em texto (`CR%`→1, `CA%`/`CSH`→2, `NO%`→3, `DIS%`→4, outro→5) e tira a zona das coordenadas: pontos distintos dentro da caixa de NYC, `ST_CONTAINS` contra `dim_zonas.geometria`, uma zona por ponto (`MIN`). Num spike local (DuckDB, 1% de 2009-01 e 2010-12), ~97% das corridas ganharam zona; o resto vai para a quarentena por origem ou destino. Os 24 meses legados conferidos pelo rodapé dos parquets na TLC: 2009 tem um schema único e 2010 outro; 2010-02 e 2010-03 trazem a coluna extra `__index_level_0__` (índice do pandas), que gera só `AVISO_COLUNA_EXTRA`.
 - **Bronze V2 no Dataform:** `bronze/yellow_viagens.sqlx` é `declaration` (quem cria e carrega é o job). Numa bronze criada na V1, rode uma vez `sql/migracao_bronze_ndjson.sql`, que guarda a V1 como `yellow_viagens_v1` e cria a tabela nova com partição diária em `dt`.
 - **Uma leitura da `bronze` por execução (V2):** a operação `silver._stg_classificado` lê a janela da `bronze` (só as 12 chaves do `payload` que a silver usa, extraídas com `LAX_INT64`, `LAX_FLOAT64` e `SAFE_CAST(JSON_VALUE(...) AS TIMESTAMP)`), deduplica pela Q5 e calcula `motivos_quarentena` uma vez; `yellow_viagens`, `yellow_viagens_quarentena` e `auditoria_deduplicacao` leem só dela. É recriada a cada execução e expira em 1 h. A `silver` ficou com 15 colunas (as 12 tipadas, `dt`, `data_embarque` e `duracao_segundos`); as outras 9 ficam só na `bronze`. O desempate da deduplicação usa as colunas escalares (`total_amount` primeiro, D2-a), sem o hash da linha. Numa `silver` criada antes da V2, rode uma vez `sql/migracao_silver_v2.sql`.
 - **A janela é controlada pelo par `data_inicio` e `data_fim`** (`vars` no `workflow_settings.yaml`, sobrescritas em runtime pelo Cloud Workflows via `codeCompilationConfig.vars`). Assim o mesmo grafo atende tanto a janela móvel agendada quanto backfills por lote.
@@ -132,7 +133,7 @@ gs://nyc-taxi-lab-dev-raw/
        - Lê `ultimo_mes` do `watermark.json` no workspace `estado-scheduler` do repositório Dataform.
          - Se o workspace não existe, ele é criado. Um 409 de uma execução concorrente conta como sucesso.
          - A existência do arquivo vem do `queryDirectoryContents`, que responde 200, e não do código de erro do `readFile`. Sem o arquivo, usa o `WATERMARK_INICIAL`.
-         - O valor lido e a origem (`arquivo` ou `inicial`) vão para o log. Um watermark que não é texto `AAAA-MM`, ou que está abaixo de `2010-12`, falha o Workflow, porque o agendado iria buscar o legado.
+         - O valor lido e a origem (`arquivo` ou `inicial`) vão para o log. Um watermark que não é texto `AAAA-MM`, ou que está abaixo de `2009-01` (a TLC só tem dados desde então), falha o Workflow. O agendado nunca chega sozinho ao legado: o caminho de 2009–2010 é o backfill manual.
          - **O estado é volátil:** um "discard changes" no workspace, ou apagar o workspace, volta o ponteiro ao `WATERMARK_INICIAL`.
        - Confere na TLC, com `HEAD`, os meses de `ultimo_mes + 1` até o mês anterior ao atual (UTC), **no máximo 6** por execução.
        - Um 403/429/5xx ou um erro de rede repetem com backoff curto. Depois das tentativas, 403/404 quer dizer "ainda não publicado" e encerra a varredura (a TLC publica em ordem), e um 5xx falha o Workflow.
@@ -140,7 +141,7 @@ gs://nyc-taxi-lab-dev-raw/
        - Com meses novos, o lote contíguo `[novo_inicio, novo_fim]` segue para o job e o Dataform.
      - **Modo backfill manual (`{"inicio": "AAAA-MM", "fim": "AAAA-MM", "branch": "main"}`):**
        - Não lê nem grava o watermark, então backfills esparsos (ex.: `2015-01..03`) não interferem no agendamento.
-       - Bloqueia início antes de `2011-01`: o legado 2009–2010 ainda não está habilitado na `bronze`.
+       - Bloqueia início antes de `2009-01`, o primeiro mês publicado pela TLC. O legado 2009–2010 entra na `bronze` NDJSON como qualquer mês.
        - **No máximo 12 meses por execução**, para proteger a cota do BigQuery de um intervalo acidental. Um backfill maior é dividido em várias execuções.
        - `branch` é opcional (padrão `main`) e vira o `gitCommitish` da compilação. Uma branch diferente da `main` gera um log `WARNING`, porque executa código não mergeado sob a `sa-dataform`. A mitigação principal é a proteção de branch no repositório.
      - Nos dois modos, o job recebe `INGESTAO_INICIO`/`INGESTAO_FIM` via `containerOverrides` (`exigir_publicados=True`), e o Dataform recebe o mesmo intervalo com `ignorar_ausentes: "false"` (estrito).
