@@ -97,9 +97,9 @@ main:
                     # O Workflows não compara texto com ">": AAAAMM vira número (formato já validado).
                     - condition: ${int(text.replace_all(entrada.inicio, "-", "")) > int(text.replace_all(entrada.fim, "-", ""))}
                       raise: '${"início depois do fim: " + json.encode_to_string(entrada)}'
-                    # 2009-2010 vão para raw/yellow_legacy/ (sem LocationID) e quebram a bronze.
-                    - condition: ${int(text.replace_all(entrada.inicio, "-", "")) < 201101}
-                      raise: '${"período legado 2009-2010 ainda não habilitado na bronze: " + json.encode_to_string(entrada)}'
+                    # A TLC só publica a partir de 2009-01 (o legado 2009-2010 entra na bronze NDJSON).
+                    - condition: ${int(text.replace_all(entrada.inicio, "-", "")) < 200901}
+                      raise: '${"período antes de 2009-01 (a TLC só tem dados a partir de 2009-01): " + json.encode_to_string(entrada)}'
               # Teto de 12 meses por execução: protege a cota do BigQuery de um intervalo acidental.
               - indice_do_inicio:
                   call: indice_do_mes
@@ -506,9 +506,9 @@ ler_watermark:
             raise: '${"watermark inválido (precisa ser texto AAAA-MM), origem " + origem + ": " + json.encode_to_string(ultimo_mes)}'
           - condition: ${not(text.match_regex(ultimo_mes, "^[0-9]{4}-(0[1-9]|1[0-2])$"))}
             raise: '${"watermark inválido (use AAAA-MM), origem " + origem + ": " + json.encode_to_string(ultimo_mes)}'
-          # Abaixo de 2010-12 o agendado iria buscar o legado 2009-2010, que a bronze não aceita.
-          - condition: ${int(text.replace_all(ultimo_mes, "-", "")) < 201012}
-            raise: '${"watermark antes de 2010-12 (o legado 2009-2010 não está habilitado), origem " + origem + ": " + ultimo_mes}'
+          # A TLC só publica a partir de 2009-01: um watermark anterior é adulterado.
+          - condition: ${int(text.replace_all(ultimo_mes, "-", "")) < 200901}
+            raise: '${"watermark antes de 2009-01 (a TLC só tem dados a partir de 2009-01), origem " + origem + ": " + ultimo_mes}'
     - registrar_leitura:
         call: log_noop
         args:

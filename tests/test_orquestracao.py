@@ -320,7 +320,7 @@ def test_workspace_existente_sem_arquivo_usa_o_watermark_inicial():
     [
         ("2026-13", "watermark inválido"),
         (202609, "watermark inválido"),
-        ("2010-11", "antes de 2010-12"),
+        ("2008-12", "antes de 2009-01"),
     ],
 )
 def test_watermark_invalido_falha_sem_rodar_nada(watermark, mensagem):
@@ -349,23 +349,23 @@ def test_backfill_manual_esparso_nao_le_nem_grava_o_watermark():
     assert fake.watermark == "2026-09" and resultado["modo"] == "manual"
 
 
-def test_backfill_antes_de_2011_e_bloqueado():
-    """Protege contra baixar o legado 2009–2010 (raw/yellow_legacy/), que quebra a bronze."""
+def test_backfill_antes_de_2009_e_bloqueado():
+    """Protege contra pedir à TLC um mês anterior a 2009-01, que nunca existiu."""
     fake = GcpFake()
 
-    with pytest.raises(ErroWorkflow, match="período legado 2009-2010 ainda não habilitado"):
-        rodar({"inicio": "2010-12", "fim": "2011-02"}, fake)
+    with pytest.raises(ErroWorkflow, match="antes de 2009-01"):
+        rodar({"inicio": "2008-12", "fim": "2009-02"}, fake)
 
     assert fake.chamadas == []
 
 
-def test_backfill_a_partir_de_2011_01_e_aceito():
-    """Protege contra o bloqueio do legado barrar também o 1º mês da era 2011+."""
+def test_backfill_do_legado_a_partir_de_2009_01_e_aceito():
+    """Protege contra o bloqueio barrar o legado 2009–2010, que a bronze NDJSON já aceita."""
     fake = GcpFake()
 
-    rodar({"inicio": "2011-01", "fim": "2011-01"}, fake)
+    rodar({"inicio": "2009-01", "fim": "2009-12"}, fake)
 
-    assert fake.env_do_job() == {"INGESTAO_INICIO": "2011-01", "INGESTAO_FIM": "2011-01"}
+    assert fake.env_do_job() == {"INGESTAO_INICIO": "2009-01", "INGESTAO_FIM": "2009-12"}
 
 
 def test_backfill_manual_aceita_12_meses_e_recusa_13():
