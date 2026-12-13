@@ -110,6 +110,10 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 | `test_assertion_da_gold_le_so_a_janela` | `tests/test_dataform_v2.py` | A assertion da `gold` ler partições fora da janela |
 | `test_somas_da_gold_nunca_ficam_nulas` | `tests/test_dataform_v2.py` | Soma `NULL` na `gold` antes de 2025 (`cbd_congestion_fee` nulo) |
 | `test_metricas_compartilhadas_da_gold_nunca_ficam_nulas` | `tests/test_dataform_v2.py` | Soma `NULL` nas métricas que `kpi_diario`, `pagamentos_mensal`, `perfil_horario` e `zonas_mensal` compartilham (`metricasCorridas`) |
+| `test_bronze_taxi_zones_e_tabela_externa_sobre_o_ndjson_das_zonas` | `tests/test_dataform_v2.py` | A `bronze.taxi_zones` ler outro arquivo ou formato, ou perder o WKT e as colunas das zonas |
+| `test_dim_zonas_une_os_poligonos_por_zona_sem_mudar_as_265_linhas` | `tests/test_dataform_v2.py` | A geometria duplicar zonas na `dim_zonas` (e, pelo join, corridas na `gold`) ou trocar a base das 265 zonas |
+| `test_shapefile_vira_ndjson_com_chaves_minusculas_e_wkt_em_wgs84` | `tests/test_converter_shapefile.py` | O BigQuery receber chaves erradas, `\r\n` do Windows, eixos trocados (lat/lon) ou coordenadas ainda em pés |
+| `test_zona_com_ilhas_vira_multipolygon_e_furo_fica_no_mesmo_poligono` | `tests/test_converter_shapefile.py` | Perder as ilhas de uma zona ou preencher um furo como se fosse outra ilha |
 
 ## Regras
 - Todo teste tem uma docstring de uma linha no formato "Protege contra …".

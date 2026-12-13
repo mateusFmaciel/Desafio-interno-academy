@@ -1,0 +1,21 @@
+config {
+  type: "operations",
+  schema: "bronze",
+  name: "taxi_zones",
+  hasOutput: true,
+  tags: ["bronze"],
+  description: "Tabela externa sobre o NDJSON dos polígonos das zonas (raw/misc/taxi_zones.jsonl), gerado por scripts/converter_shapefile.py a partir do shapefile da TLC. wkt já vem em WGS84; a conversão para GEOGRAPHY fica na silver.dim_zonas."
+}
+
+CREATE OR REPLACE EXTERNAL TABLE ${self()} (
+  location_id INT64,
+  borough STRING,
+  zone STRING,
+  shape_leng FLOAT64,
+  shape_area FLOAT64,
+  wkt STRING
+)
+OPTIONS (
+  format = 'NEWLINE_DELIMITED_JSON',
+  uris = ['gs://${dataform.projectConfig.vars.gcs_bucket}/raw/misc/taxi_zones.jsonl']
+)
