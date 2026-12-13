@@ -300,6 +300,22 @@ def test_dim_zonas_une_os_poligonos_por_zona_sem_mudar_as_265_linhas():
     assert "g.geometria" in sqlx
 
 
+def test_migracao_cria_a_bronze_com_o_schema_e_a_particao_do_load_do_job():
+    """Protege contra o load do job falhar por schema ou partição diferentes da tabela criada."""
+    from ingestion.bronze import SCHEMA_BRONZE
+
+    migracao = ler(RAIZ / "sql" / "migracao_bronze_ndjson.sql")
+    ddl = re.search(
+        r"CREATE TABLE bronze\.yellow_viagens \((.*?)\)\nPARTITION BY dt\n", migracao, re.S
+    )
+    assert ddl, (
+        "a bronze nova precisa ser particionada por dt (DAY, como o TimePartitioning do job)"
+    )
+    assert re.findall(r"(\w+) (DATE|TIMESTAMP|JSON)", ddl.group(1)) == SCHEMA_BRONZE
+    assert "NOT NULL" not in ddl.group(1)  # o load usa colunas NULLABLE
+    assert "RENAME TO yellow_viagens_v1" in migracao  # a V1 fica guardada, não é apagada
+
+
 ASSERTION_CRITICA = "bronze_sem_coluna_critica_ausente"
 
 

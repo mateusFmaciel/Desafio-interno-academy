@@ -1,3 +1,6 @@
+-- OBSOLETO NA V2 NDJSON: NÃO RODAR. O OVERWRITE recriaria bronze.yellow_viagens com o schema
+-- antigo (colunas tipadas) e quebraria a carga do job (payload JSON). Fica só como histórico.
+--
 -- Baseline 2022: carrega os 12 parquets brutos da TLC numa tabela nativa da bronze.
 --
 -- Temporário: no passo do Dataform, isto vira uma `operation` e ganha o contrato de
