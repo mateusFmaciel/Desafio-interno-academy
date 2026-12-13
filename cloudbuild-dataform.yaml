@@ -1,0 +1,25 @@
+# Pipeline de CD do Dataform: sincroniza `transformations/` com a branch `main`
+# interna do repositório Dataform quando houver push na `main`.
+substitutions:
+  _REGIAO: "us-central1"
+  _REPOSITORIO: "nyc-taxi-dataform"
+  _AUTOR_NOME: "Cloud Build CD"
+  _AUTOR_EMAIL: "sa-cd-dataform@${PROJECT_ID}.iam.gserviceaccount.com"
+
+steps:
+  - name: "python:3.12-slim"
+    entrypoint: "bash"
+    args:
+      - "-ceu"
+      - |
+        pip install --no-cache-dir --quiet httpx google-auth requests
+        python -m scripts.dataform_api \
+          --projeto "$PROJECT_ID" \
+          --regiao "${_REGIAO}" \
+          --repositorio "${_REPOSITORIO}" \
+          sincronizar \
+          --autor-nome "${_AUTOR_NOME}" \
+          --autor-email "${_AUTOR_EMAIL}"
+
+options:
+  logging: CLOUD_LOGGING_ONLY
