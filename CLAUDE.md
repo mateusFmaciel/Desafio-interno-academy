@@ -33,7 +33,7 @@ Orquestração: **Cloud Workflows + Cloud Scheduler**. Observabilidade: Cloud Lo
 - TDD (skill `tdd`): primeiro um teste falhando. Testes nunca tocam a GCP ou a internet real. Os clients (HTTP, `storage.Client`, `bigquery.Client`) são injetáveis.
 - Ingestão idempotente: rodar o mesmo mês duas vezes não duplica dados. O período vem por argumento ou variável de ambiente.
 - Configuração por variável de ambiente (`.env.example`). Credenciais nunca vão no código, e nunca há chave JSON: o ADC local usa impersonation (`gcloud auth application-default login --impersonate-service-account=sa-ingestao@...`, ver `docs/claude/iam-ambiente-simulado-dev.md`).
-- Dependências: na produção, só `httpx` e `google-cloud-storage` (sem pyarrow e sem polars: o job não lê o parquet). `duckdb` fica só no grupo `--dev`, para o gabarito.
+- Dependências: na produção, `httpx`, `google-cloud-storage`, `google-cloud-bigquery` e `duckdb` (V2: o job converte o parquet em NDJSON para a bronze `payload JSON`, ver `memoria/v2.md`). Sem pyarrow e sem polars.
 - Nomes de domínio em português são permitidos. As colunas seguem o dicionário da TLC.
 
 ## GCP: segurança e custo (conta pessoal, com cartão)
