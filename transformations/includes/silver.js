@@ -58,6 +58,52 @@ const EXTRACAO = {
   STRING: (chave) => `JSON_VALUE(payload.${chave})`,
 };
 
+// Legado 2009–2010 (nível 3): as chaves de cada campo nas eras antigas, tentadas depois da
+// chave da era 2011+ (TIPAGEM_SILVER). O COALESCE é sobre os valores já extraídos (SQL NULL):
+// sobre o JSON cru, uma chave presente com JSON null pararia o COALESCE.
+const CHAVES_LEGADO = {
+  embarque: ["pickup_datetime", "trip_pickup_datetime"],
+  desembarque: ["dropoff_datetime", "trip_dropoff_datetime"],
+  fare_amount: ["fare_amt"],
+  tip_amount: ["tip_amt"],
+  total_amount: ["total_amt"],
+};
+
+// Fornecedor em texto no legado (vendor_id em 2010, vendor_name em 2009). Texto desconhecido
+// vira NULL. DDS (3) não está no dicionário atual: a gold o rotula como "Outro" (D4).
+const FORNECEDOR_LEGADO = [["CMT", 1], ["VTS", 2], ["DDS", 3]];
+
+// Pagamento em texto no legado, por padrão LIKE sobre UPPER(TRIM(...)), na ordem:
+// 2009 usa palavras (CASH, Credit, No Charge, Dispute); 2010 usa códigos (CSH, CRD, NOC, DIS,
+// e às vezes CAS/CRE). Outro texto vira 5 (Desconhecido); texto nulo continua NULL.
+const PAGAMENTO_LEGADO = [["CR%", 1], ["CA%", 2], ["CSH", 2], ["NO%", 3], ["DIS%", 4]];
+
+// Caixa de NYC + EWR, com folga: coordenada fora dela (0,0, sinal trocado) nem chega ao
+// point-in-polygon e a corrida fica sem zona (quarentena por origem/destino).
+const CAIXA_NYC = "lat BETWEEN 40.4 AND 41.0 AND lon BETWEEN -74.3 AND -73.6";
+
+function fornecedor() {
+  const casos = FORNECEDOR_LEGADO.map(([texto, codigo]) => `WHEN '${texto}' THEN ${codigo}`).join(" ");
+  return `COALESCE(LAX_INT64(payload.vendorid), CASE UPPER(TRIM(COALESCE(JSON_VALUE(payload.vendor_id), JSON_VALUE(payload.vendor_name)))) ${casos} END)`;
+}
+
+function pagamento() {
+  const texto = "UPPER(TRIM(JSON_VALUE(payload.payment_type)))";
+  const casos = PAGAMENTO_LEGADO.map(
+    ([padrao, codigo]) => `WHEN ${texto} LIKE '${padrao}' THEN ${codigo}`
+  ).join(" ");
+  return `COALESCE(LAX_INT64(payload.payment_type), CASE WHEN ${texto} IS NULL THEN NULL ${casos} ELSE 5 END)`;
+}
+
+// Um campo da silver: a chave da era 2011+ e, se houver, as do legado.
+function extrair([chave, nome, tipo]) {
+  if (nome === "vendor_id") return fornecedor();
+  if (nome === "payment_type") return pagamento();
+  const chaves = [chave, ...(CHAVES_LEGADO[nome] || [])];
+  if (chaves.length === 1) return EXTRACAO[tipo](chave);
+  return `COALESCE(${chaves.map((chave) => EXTRACAO[tipo](chave)).join(", ")})`;
+}
+
 // Colunas da silver (aprovadas e quarentena), na ordem: dt + as 12 tipadas + 2 derivadas.
 const COLUNAS_SILVER = [
   "dt",
@@ -112,20 +158,63 @@ function filtroJanela(coluna, inicio, fim) {
 // SELECT da staging da silver: as corridas deduplicadas da janela, já com
 // motivos_quarentena, a flag aprovada e linhas_na_chave (quantas linhas da bronze a chave da
 // Q5 tinha, para a auditoria_deduplicacao). A bronze é lida uma vez só, com 12 chaves do payload.
-function corridasClassificadas(bronze, inicio, fim) {
+function corridasClassificadas(bronze, zonas, inicio, fim) {
   const motivos = REGRAS.map(([nome, falha]) => `IF(${falha}, '${nome}', NULL)`).join(
     ",\n        "
   );
-  const tipagem = TIPAGEM_SILVER.map(
-    ([chave, nome, tipo]) => `${EXTRACAO[tipo](chave)} AS ${nome}`
-  ).join(",\n    ");
+  const LOCAIS = ["pu_location_id", "do_location_id"];
+  const tipagem = TIPAGEM_SILVER.filter(([, nome]) => !LOCAIS.includes(nome))
+    .map((coluna) => `${extrair(coluna)} AS ${coluna[1]}`)
+    .join(",\n    ");
   return `
-WITH tipadas AS (
+WITH brutas AS (
   SELECT
     dt,
-    ${tipagem}
+    ${tipagem},
+    LAX_INT64(payload.pulocationid) AS pu_id,
+    LAX_INT64(payload.dolocationid) AS do_id,
+    -- Legado 2009–2010: coordenadas no lugar do LocationID (2010, depois 2009).
+    COALESCE(LAX_FLOAT64(payload.pickup_longitude), LAX_FLOAT64(payload.start_lon)) AS pu_lon,
+    COALESCE(LAX_FLOAT64(payload.pickup_latitude), LAX_FLOAT64(payload.start_lat)) AS pu_lat,
+    COALESCE(LAX_FLOAT64(payload.dropoff_longitude), LAX_FLOAT64(payload.end_lon)) AS do_lon,
+    COALESCE(LAX_FLOAT64(payload.dropoff_latitude), LAX_FLOAT64(payload.end_lat)) AS do_lat
   FROM ${bronze}
   WHERE ${filtroJanela("dt", inicio, fim)}
+),
+-- Pontos distintos sem LocationID e dentro da caixa de NYC (embarque e desembarque juntos).
+pontos AS (
+  SELECT DISTINCT lon, lat
+  FROM brutas,
+    UNNEST([
+      STRUCT(pu_id AS id, pu_lon AS lon, pu_lat AS lat),
+      STRUCT(do_id AS id, do_lon AS lon, do_lat AS lat)
+    ])
+  -- lat/lon são os campos do STRUCT acima (CAIXA_NYC usa esses nomes).
+  WHERE id IS NULL AND ${CAIXA_NYC}
+),
+-- Point-in-polygon: uma zona por ponto (MIN), para um polígono sobreposto nunca duplicar a
+-- corrida (o que quebraria a Q5 e o invariante bronze = silver + quarentena + duplicatas).
+zona_do_ponto AS (
+  SELECT p.lon, p.lat, MIN(z.location_id) AS location_id
+  -- O ponto vira coluna GEOGRAPHY antes do JOIN: com ST_CONTAINS entre duas colunas, o
+  -- BigQuery usa o spatial join (índice S2). A caixa de NYC já garante lat/lon válidos.
+  FROM (SELECT lon, lat, ST_GEOGPOINT(lon, lat) AS ponto FROM pontos) AS p
+  JOIN (SELECT location_id, geometria FROM ${zonas} WHERE geometria IS NOT NULL) AS z
+    ON ST_CONTAINS(z.geometria, p.ponto)
+  GROUP BY p.lon, p.lat
+),
+-- Sem zona (coordenada inválida ou fora de todos os polígonos), o ID fica NULL e a corrida
+-- vai para a quarentena pelas regras de origem/destino.
+tipadas AS (
+  SELECT
+    b.* EXCEPT (pu_id, do_id, pu_lon, pu_lat, do_lon, do_lat),
+    COALESCE(b.pu_id, zpu.location_id) AS pu_location_id,
+    COALESCE(b.do_id, zdo.location_id) AS do_location_id
+  FROM brutas AS b
+  LEFT JOIN zona_do_ponto AS zpu
+    ON b.pu_id IS NULL AND zpu.lon = b.pu_lon AND zpu.lat = b.pu_lat
+  LEFT JOIN zona_do_ponto AS zdo
+    ON b.do_id IS NULL AND zdo.lon = b.do_lon AND zdo.lat = b.do_lat
 ),
 -- Q5 pura (D2-a): uma linha por chave, a de maior total_amount. Nulos na chave caem no
 -- mesmo grupo. linhas_na_chave conta a chave antes do filtro (duplicatas = linhas - 1).

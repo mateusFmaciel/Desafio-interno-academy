@@ -1,4 +1,5 @@
--- Staging efêmera da janela: lê a bronze uma vez (12 colunas), deduplica pela Q5 e calcula
+-- Staging efêmera da janela: lê a bronze uma vez (12 campos do payload, nas 3 eras; no legado
+-- 2009–2010 a zona sai das coordenadas, via dim_zonas), deduplica pela Q5 e calcula
 -- motivos_quarentena. yellow_viagens, yellow_viagens_quarentena e auditoria_deduplicacao leem
 -- só daqui. Some sozinha 1 h depois de criada.
 -- Sem `description` no config: o Dataform aplicaria um ALTER TABLE SET OPTIONS depois da
@@ -28,4 +29,4 @@ OPTIONS (
   description = '${descricaoStaging(vars.data_inicio, vars.data_fim)}'
 )
 AS
-${corridasClassificadas(ref("bronze", "yellow_viagens"), vars.data_inicio, vars.data_fim)}
+${corridasClassificadas(ref("bronze", "yellow_viagens"), ref("dim_zonas"), vars.data_inicio, vars.data_fim)}

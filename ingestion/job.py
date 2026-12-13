@@ -18,7 +18,6 @@ from ingestion.caminhos import (
     CAMINHO_ZONAS,
     URL_ZONAS,
     caminho_destino,
-    eh_legado,
     nome_arquivo,
     url_mes,
 )
@@ -45,13 +44,11 @@ def ingerir_mes(
     arquivo = pasta / nome_arquivo(mes)
     baixar(url_mes(mes), arquivo, http, esperar=esperar)
     if bronze is not None:
-        if eh_legado(mes):
-            # 2009–2010 não têm LocationID: ficam fora da bronze no nível 1.
-            log("INFO", "mês legado fica fora da bronze", mes=f"{mes:%Y-%m}")
-        else:
-            # Antes do upload: se a carga falhar, o mês não fica no destino e é refeito.
-            bronze.carregar(arquivo, mes, agora=agora or datetime.now(UTC))
-            log("INFO", "mês carregado na bronze", mes=f"{mes:%Y-%m}")
+        # Todas as eras, inclusive o legado 2009–2010: o payload JSON aceita qualquer schema,
+        # e a silver normaliza as 3 eras (sem LocationID, a zona vem das coordenadas).
+        # Antes do upload: se a carga falhar, o mês não fica no destino e é refeito.
+        bronze.carregar(arquivo, mes, agora=agora or datetime.now(UTC))
+        log("INFO", "mês carregado na bronze", mes=f"{mes:%Y-%m}")
     destino.enviar(arquivo, caminho)
     log("INFO", "mês gravado", mes=f"{mes:%Y-%m}", caminho=caminho, bytes=arquivo.stat().st_size)
     return True
