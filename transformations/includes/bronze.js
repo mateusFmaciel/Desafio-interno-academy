@@ -1,5 +1,6 @@
 // Auditoria de schema drift da bronze NDJSON (V2): compara as chaves do payload de cada mês
-// da janela com o contrato híbrido (includes/contrato.js) e registra em
+// da janela com o contrato da ERA do mês (2009, 2010 ou 2011+, includes/contrato.js) e
+// registra em
 // bronze.auditoria_schema_drift. Quem grava a bronze é o Cloud Run Job (ingestion/bronze.py).
 //
 // - falta chave CRÍTICA: ERRO_COLUNA_CRITICA. Não trava: a execução segue, e a silver recebe
@@ -11,7 +12,7 @@
 // contas de memoria/v2.md). LIMIT não reduziria os bytes cobrados. As chaves são as mesmas em
 // toda linha do mês (o DuckDB grava todas, até as nulas), então TABLESAMPLE é uma otimização
 // possível, a validar com --dry_run no dev.
-const { contratoComoArray } = require("./contrato");
+const { contratosPorEra, eraDoMes } = require("./contrato");
 
 function auditoriaSchemaDrift({ bronze, auditoria, janela }) {
   return `
@@ -27,12 +28,15 @@ drift AS (
   SELECT
     k.dt,
     (SELECT STRING_AGG(c.nome, ', ' ORDER BY c.ordem)
-     FROM UNNEST(${contratoComoArray()}) AS c
-     WHERE c.critica AND c.nome NOT IN UNNEST(k.chaves)) AS criticas_faltantes,
+     FROM UNNEST(${contratosPorEra()}) AS c
+     WHERE c.era = k.era AND c.critica AND c.nome NOT IN UNNEST(k.chaves)) AS criticas_faltantes,
     (SELECT STRING_AGG(chave, ', ' ORDER BY chave)
      FROM UNNEST(k.chaves) AS chave
-     WHERE chave NOT IN (SELECT c.nome FROM UNNEST(${contratoComoArray()}) AS c)) AS colunas_extras
-  FROM chaves AS k
+     WHERE chave NOT IN (
+       SELECT c.nome FROM UNNEST(${contratosPorEra()}) AS c WHERE c.era = k.era
+     )) AS colunas_extras
+  -- Cada mês é cobrado pelo contrato da sua era: 2009 e 2010 não têm as chaves de 2011+.
+  FROM (SELECT *, ${eraDoMes("dt")} AS era FROM chaves) AS k
 ),
 registros AS (
   SELECT dt, 'ERRO_COLUNA_CRITICA' AS status, criticas_faltantes AS colunas_faltantes, colunas_extras

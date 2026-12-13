@@ -11,6 +11,7 @@ varrer a tabela inteira, ou a silver que volta a ler a bronze três vezes).
 import re
 from pathlib import Path
 
+import duckdb
 import pytest
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -65,7 +66,21 @@ def ler(caminho: Path) -> str:
 
 
 def contrato() -> list[tuple[str, str, str]]:
-    return re.findall(r'\["(\w+)", "(\w+)", (CRITICA|OPCIONAL)\]', ler(CONTRATO))
+    """O contrato da era 2011+ (COLUNAS_BRONZE). As eras legadas ficam em blocos próprios."""
+    bloco = re.search(r"const COLUNAS_BRONZE = \[(.*?)\n\];", ler(CONTRATO), re.S).group(1)
+    return re.findall(r'\["(\w+)", "(\w+)", (CRITICA|OPCIONAL)\]', bloco)
+
+
+def era(nome: str) -> dict[str, bool]:
+    """{chave: crítica?} de uma era legada do contrato.js (COLUNAS_ERA_2009, COLUNAS_ERA_2010)."""
+    bloco = re.search(rf"const {nome} = \[(.*?)\n\];", ler(CONTRATO), re.S).group(1)
+    return {c: p == "CRITICA" for c, p in re.findall(r'\["(\w+)", (CRITICA|OPCIONAL)\]', bloco)}
+
+
+def mapa(nome: str) -> list[tuple[str, int]]:
+    """Pares [padrão, código] de um mapeamento de texto do legado em silver.js."""
+    bloco = re.search(rf"const {nome} = \[(.*?)\];", ler(SILVER_JS), re.S).group(1)
+    return [(p, int(c)) for p, c in re.findall(r'\["([^"]+)", (\d+)\]', bloco)]
 
 
 def tipagem_silver() -> list[tuple[str, str, str]]:
@@ -109,7 +124,7 @@ def test_auditoria_compara_as_chaves_do_payload_com_o_contrato_na_janela():
     auditoria = ler(BRONZE_JS)
     assert "UNNEST(JSON_KEYS(payload, 1)) AS chave" in auditoria
     assert "WHERE ${janela}" in auditoria
-    assert "${contratoComoArray()}" in auditoria
+    assert "${contratosPorEra()}" in auditoria
     for status in ["'ERRO_COLUNA_CRITICA'", "'AVISO_COLUNA_EXTRA'"]:
         assert status in auditoria
     # Rodar a mesma janela de novo não duplica o registro.
@@ -337,3 +352,133 @@ def test_gold_espera_a_assertion_da_coluna_critica(tabela):
     dependencias = re.search(r"dependencies: \[(.*?)\]", config)
     assert dependencias, f"{tabela} precisa de dependencies"
     assert f'"{ASSERTION_CRITICA}"' in dependencias.group(1)
+
+
+# --- 5. legado 2009–2010 (nível 3) ---------------------------------------------------------
+
+# Colunas reais (DESCRIBE dos parquets de 2009-01 e 2010-12), já em minúsculas como no payload.
+COLUNAS_2009 = (
+    "vendor_name trip_pickup_datetime trip_dropoff_datetime passenger_count trip_distance "
+    "start_lon start_lat rate_code store_and_forward end_lon end_lat payment_type fare_amt "
+    "surcharge mta_tax tip_amt tolls_amt total_amt"
+).split()
+COLUNAS_2010 = (
+    "vendor_id pickup_datetime dropoff_datetime passenger_count trip_distance pickup_longitude "
+    "pickup_latitude rate_code store_and_fwd_flag dropoff_longitude dropoff_latitude "
+    "payment_type fare_amount surcharge mta_tax tip_amount tolls_amount total_amount"
+).split()
+OPCIONAIS_LEGADO = {
+    "rate_code",
+    "store_and_forward",
+    "store_and_fwd_flag",
+    "surcharge",
+    "mta_tax",
+    "tolls_amt",
+    "tolls_amount",
+}
+
+
+@pytest.mark.parametrize(
+    ("nome", "colunas"), [("COLUNAS_ERA_2009", COLUNAS_2009), ("COLUNAS_ERA_2010", COLUNAS_2010)]
+)
+def test_cada_era_legada_tem_o_contrato_com_as_colunas_reais(nome, colunas):
+    """Protege contra o legado gerar ERRO_COLUNA_CRITICA ou AVISO_COLUNA_EXTRA falsos todo mês."""
+    contrato_da_era = era(nome)
+    assert sorted(contrato_da_era) == sorted(colunas)  # nenhuma extra, nenhuma faltando
+    assert {c for c, critica in contrato_da_era.items() if not critica} == OPCIONAIS_LEGADO & set(
+        colunas
+    )
+
+
+@pytest.mark.parametrize(
+    ("dt", "esperada"),
+    [
+        ("2009-01-01", "2009"),
+        ("2009-12-01", "2009"),
+        ("2010-01-01", "2010"),
+        ("2010-12-01", "2010"),
+        ("2011-01-01", "2011"),
+        ("2026-09-01", "2011"),
+    ],
+)
+def test_auditoria_escolhe_o_contrato_pela_era_do_mes(dt, esperada):
+    """Protege contra um mês de 2009 ser auditado com o contrato de 2011+ (ou o contrário)."""
+    # O CASE de eraDoMes, executado no DuckDB (DATE e CASE têm a mesma semântica do BigQuery).
+    caso = re.search(r"function eraDoMes\(coluna\) \{\n  return `(.*?)`;", ler(CONTRATO), re.S)
+    sql = caso.group(1).replace("${coluna}", "?::DATE")
+    assert duckdb.execute(f"SELECT {sql}", [dt] * sql.count("?")).fetchone()[0] == esperada
+    auditoria = ler(BRONZE_JS)
+    assert '${eraDoMes("dt")} AS era' in auditoria
+    assert auditoria.count("c.era = k.era") == 2  # nas críticas faltantes e nas extras
+
+
+CODIGOS_PAGAMENTO = {  # todos os valores observados nos parquets de 2009-01 e 2010-12
+    "CASH": 2,
+    "Cash": 2,
+    "Credit": 1,
+    "CREDIT": 1,
+    "No Charge": 3,
+    "Dispute": 4,
+    "CSH": 2,
+    "CRD": 1,
+    "CAS": 2,
+    "CRE": 1,
+    " noc ": 3,
+    "UNK": 5,
+}
+
+
+def test_pagamento_legado_mapeia_os_codigos_reais_de_2009_e_2010():
+    """Protege contra os códigos CSH/CRD de 2010 (~14 M corridas/mês) virarem "Desconhecido"."""
+    casos = " ".join(
+        f"WHEN UPPER(TRIM(t)) LIKE '{p}' THEN {c}" for p, c in mapa("PAGAMENTO_LEGADO")
+    )
+    for codigo, esperado in CODIGOS_PAGAMENTO.items():
+        sql = f"SELECT CASE WHEN t IS NULL THEN NULL {casos} ELSE 5 END FROM (SELECT ? AS t)"
+        assert duckdb.execute(sql, [codigo]).fetchone()[0] == esperado, codigo
+    silver = ler(SILVER_JS)
+    # O texto só entra quando o número não existe, e texto nulo continua nulo ("Não informado").
+    assert (
+        "COALESCE(LAX_INT64(payload.payment_type), CASE WHEN ${texto} IS NULL THEN NULL" in silver
+    )
+
+
+def test_fornecedor_legado_vira_o_codigo_da_tlc():
+    """Protege contra o vendor_name/vendor_id do legado (CMT, VTS, DDS) virar NULL na silver."""
+    assert mapa("FORNECEDOR_LEGADO") == [("CMT", 1), ("VTS", 2), ("DDS", 3)]
+    silver = ler(SILVER_JS)
+    assert "JSON_VALUE(payload.vendor_id)" in silver and "JSON_VALUE(payload.vendor_name)" in silver
+    assert "COALESCE(LAX_INT64(payload.vendorid), CASE UPPER(TRIM(" in silver
+
+
+def test_campos_do_legado_entram_por_coalesce_depois_da_extracao():
+    """Protege contra um campo de 2009/2010 ficar NULL, ou um JSON null travar o COALESCE."""
+    bloco = re.search(r"const CHAVES_LEGADO = \{(.*?)\n\};", ler(SILVER_JS), re.S).group(1)
+    assert dict(re.findall(r"(\w+): \[([^\]]*)\]", bloco)) == {
+        "embarque": '"pickup_datetime", "trip_pickup_datetime"',
+        "desembarque": '"dropoff_datetime", "trip_dropoff_datetime"',
+        "fare_amount": '"fare_amt"',
+        "tip_amount": '"tip_amt"',
+        "total_amount": '"total_amt"',
+    }
+    # COALESCE de valores já extraídos (SQL NULL), nunca de JSON cru.
+    assert '`COALESCE(${chaves.map((chave) => EXTRACAO[tipo](chave)).join(", ")})`' in ler(
+        SILVER_JS
+    )
+
+
+def test_zona_do_legado_sai_das_coordenadas_dentro_de_nyc_com_uma_zona_por_ponto():
+    """Protege contra o legado ficar sem zona, trocar os eixos ou duplicar a corrida (só texto)."""
+    silver = ler(SILVER_JS)
+    assert "lat BETWEEN 40.4 AND 41.0 AND lon BETWEEN -74.3 AND -73.6" in silver
+    assert "ST_GEOGPOINT(lon, lat) AS ponto FROM pontos" in silver  # lon antes de lat
+    assert "ON ST_CONTAINS(z.geometria, p.ponto)" in silver  # duas colunas: spatial join
+    assert "STRUCT(do_id AS id, do_lon AS lon, do_lat AS lat)" in silver
+    assert "WHERE geometria IS NOT NULL" in silver
+    # Uma zona por ponto distinto: um polígono sobreposto nunca duplica a corrida.
+    assert "SELECT p.lon, p.lat, MIN(z.location_id) AS location_id" in silver
+    assert "GROUP BY p.lon, p.lat" in silver
+    assert "COALESCE(b.pu_id, zpu.location_id) AS pu_location_id" in silver
+    assert "COALESCE(b.do_id, zdo.location_id) AS do_location_id" in silver
+    staging = ler(SILVER_DEFS / "_stg_classificado.sqlx")
+    assert 'ref("dim_zonas")' in staging
