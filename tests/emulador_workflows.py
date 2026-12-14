@@ -292,7 +292,13 @@ class Emulador:
             return None
         if nome.startswith("http."):
             metodo = args.get("method", nome.removeprefix("http.")).upper()
-            codigo, corpo = self.fake.http(metodo, args["url"], args.get("body"), args.get("query"))
+            codigo, corpo = self.fake.http(
+                metodo,
+                args["url"],
+                args.get("body"),
+                args.get("query"),
+                headers=args.get("headers"),
+            )
             if codigo >= 400:
                 raise ErroWorkflow({"code": codigo, "message": f"HTTP {codigo}", "body": corpo})
             return {"code": codigo, "body": corpo, "headers": {}}

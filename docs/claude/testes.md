@@ -77,10 +77,11 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 | `test_invocacao_sem_state_continua_esperando_ate_terminar` | `tests/test_orquestracao.py` | O proto3 (enum 0 sem a chave `state`) derrubar o polling do Dataform com KeyError |
 | `test_falha_no_dataform_mostra_o_motivo_real_mesmo_com_acao_sem_state` | `tests/test_orquestracao.py` | Perder o `failureReason` real quando outra ação vem sem `state` (PENDING omitido) ou sem `target` |
 | `test_falha_no_job_nao_chama_o_dataform_nem_avanca_o_watermark` | `tests/test_orquestracao.py` | O Dataform rodar sobre um GCS incompleto depois de o job falhar |
-| `test_403_passageiro_no_head_e_repetido_antes_de_concluir` | `tests/test_orquestracao.py` | Um rate limit do CloudFront (403 passageiro) ser lido como "mês não publicado" |
-| `test_5xx_persistente_no_head_falha_o_workflow` | `tests/test_orquestracao.py` | Uma TLC fora do ar ser lida como "nada publicado" e o Workflow sair com sucesso falso |
+| `test_403_passageiro_na_conferencia_e_repetido_antes_de_concluir` | `tests/test_orquestracao.py` | Um rate limit do CloudFront (403 passageiro) ser lido como "mês não publicado" |
+| `test_5xx_persistente_na_conferencia_falha_o_workflow` | `tests/test_orquestracao.py` | Uma TLC fora do ar ser lida como "nada publicado" e o Workflow sair com sucesso falso |
 | `test_agendado_processa_no_maximo_6_meses_por_execucao` | `tests/test_orquestracao.py` | Um watermark muito atrasado estourar a cota diária do BigQuery numa execução só |
-| `test_agendado_sem_candidatos_nem_consulta_a_tlc` | `tests/test_orquestracao.py` | Fazer `HEAD` (ou rodar o job) quando o watermark já está em dia ou à frente do relógio |
+| `test_conferencia_na_tlc_e_get_de_1_byte_e_206_conta_como_publicado` | `tests/test_orquestracao.py` | Voltar ao `HEAD` na TLC, que o CloudFront derruba no Cloud Workflows ("internal I/O error"), ou tratar o `206` do `GET` com `Range` como erro |
+| `test_agendado_sem_candidatos_nem_consulta_a_tlc` | `tests/test_orquestracao.py` | Consultar a TLC (ou rodar o job) quando o watermark já está em dia ou à frente do relógio |
 | `test_agendado_atravessa_a_virada_do_ano` | `tests/test_orquestracao.py` | Errar o mês seguinte a dezembro (2026-12 → 2027-01) |
 | `test_workspace_existente_sem_arquivo_usa_o_watermark_inicial` | `tests/test_orquestracao.py` | Depender do código de erro do `readFile` para arquivo ausente (a existência vem do `queryDirectoryContents`) |
 | `test_watermark_invalido_falha_sem_rodar_nada` | `tests/test_orquestracao.py` | Um watermark adulterado, malformado, que não é texto ou anterior a 2009-01 (a TLC não tem esse mês) virar uma janela absurda |
@@ -136,6 +137,6 @@ Toda linha desta tabela corresponde a um teste. Quem criar ou alterar um teste a
 - Preparação com mais de cerca de 15 linhas, ou mock em cadeia, indica um teste complexo demais. Nesse caso, simplifique o código testado.
 - Nada de GCP ou internet real. A integração de verdade é verificada pelo smoke test do `/deploy`.
 - Gabarito (`tests/test_gabarito.py`): DuckDB em memória com `trips`/`zones` sintéticas, rodando a questão real de `tests/gabarito/desafio.sql`. O parquet real (38 MB) nunca entra no Git nem nos testes: ele só alimenta o `gerar_esperado.py`.
-- Orquestração (`tests/test_orquestracao.py`): o `pipeline.yaml` roda no `tests/emulador_workflows.py`, um emulador mínimo do Cloud Workflows (assign, switch, for, try/retry/except, subworkflows e expressões), contra o `GcpFake`, que anota cada chamada (HEAD na TLC, watermark, job, Dataform). Ele prova a lógica; a sintaxe real só é provada no deploy.
+- Orquestração (`tests/test_orquestracao.py`): o `pipeline.yaml` roda no `tests/emulador_workflows.py`, um emulador mínimo do Cloud Workflows (assign, switch, for, try/retry/except, subworkflows e expressões), contra o `GcpFake`, que anota cada chamada (GET de 1 byte na TLC, watermark, job, Dataform). Ele prova a lógica; a sintaxe real só é provada no deploy.
 - Fakes: a TLC é um `httpx.MockTransport` (`TlcFake`, em `tests/conftest.py`) e o destino é o `DestinoLocal` em `tmp_path`. O `DestinoGcs` não tem teste unitário (seria mock em cadeia): ele é coberto pelo smoke test do `/deploy`.
 - O CI (etapa 3) roda exatamente o que roda localmente: `uv run ruff check .`, `uv run ruff format --check .` e `uv run pytest`.

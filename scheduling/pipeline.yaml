@@ -3,7 +3,7 @@
 #
 # Entrada (argumento da execução):
 #   {}  agendado (Cloud Scheduler). Lê o watermark (último mês processado), confere na TLC
-#       (HEAD) os meses seguintes até o mês anterior ao atual (no máximo 6) e processa o lote
+#       (GET de 1 byte) os meses seguintes até o mês anterior ao atual (no máximo 6) e processa o lote
 #       contíguo publicado. Sem mês novo: encerra antes do job e do Dataform (custo zero).
 #       O watermark só avança depois do Dataform terminar em SUCCEEDED (two-phase commit).
 #   {"inicio": "AAAA-MM", "fim": "AAAA-MM", "branch": "main"}  backfill manual, estrito.
@@ -16,7 +16,7 @@
 #
 # Sem nome fixo: projeto e região são os do próprio Workflow; o resto vem das variáveis de
 # ambiente do deploy (JOB_INGESTAO, DATAFORM_REPO, DATAFORM_SA, GCS_BUCKET, WATERMARK_INICIAL).
-# Sem acesso ao GCS: quem confere se um mês existe é o HEAD na TLC (aqui e no job).
+# Sem acesso ao GCS: quem confere se um mês existe é a TLC (aqui um GET de 1 byte; no job, HEAD).
 
 main:
   params: [entrada]
@@ -344,9 +344,16 @@ meses_novos:
           fim: ${fim}
           ultimo_mes: ${ultimo_mes}
 
-# O mês está publicado na TLC? HEAD no parquet. 403/429/5xx e erro de conexão repetem com
-# backoff curto (o CloudFront responde 403 também por rate limit). Depois das tentativas:
-# 403/404 = ainda não publicado; qualquer outro erro (5xx, rede) falha o Workflow.
+# O mês está publicado na TLC? GET só do 1º byte do parquet (Range: bytes=0-0 -> 206).
+# Não é HEAD: no Cloud Workflows o HEAD ao CloudFront da TLC falha com "SystemError: an
+# internal I/O error has occurred" (reproduzido na GCP), e o GET com Range responde 206 em
+# ~0,5 s sem baixar o arquivo. 200/206 = publicado (o http.request só levanta erro em >= 400).
+# 403/429/5xx e erro de conexão repetem com backoff curto (o CloudFront responde 403 também
+# por rate limit). Depois das tentativas: 403/404 = ainda não publicado; qualquer outro erro
+# (5xx, rede) falha o Workflow. Conferido em 2026-12-14 (curl, mesmos headers): o CloudFront
+# responde 206 com 1 byte de 2009 a 2026, e 403 para mês inexistente. Se um dia ignorasse o
+# Range (200 com o arquivo inteiro), o limite de resposta do http.request faria o Workflow falhar,
+# sem marcar o mês como publicado nem como ausente.
 mes_publicado:
   params: [mes]
   steps:
@@ -354,12 +361,15 @@ mes_publicado:
         try:
           call: http.request
           args:
-            method: HEAD
+            method: GET
             url: ${"https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_" + mes + ".parquet"}
+            headers:
+              Range: "bytes=0-0"
+              User-Agent: "Mozilla/5.0"
             timeout: 30
           result: resposta
         retry:
-          predicate: ${repetir_head}
+          predicate: ${repetir_conferencia}
           max_retries: 3
           backoff:
             initial_delay: 2
@@ -377,7 +387,7 @@ mes_publicado:
     - publicado:
         return: true
 
-repetir_head:
+repetir_conferencia:
   params: [erro]
   steps:
     - avaliar:
