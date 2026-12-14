@@ -16,7 +16,7 @@ O mesmo pipeline atende dois usos diferentes:
 |---|---|---|
 | Quem dispara | Cloud Scheduler, toda segunda às 6h | Uma pessoa, pelo `gcloud workflows run` |
 | Para quê | Pegar os meses que a TLC publicou desde a última vez (*catch-up*) | Backfill de um intervalo, reprocessamento ou teste |
-| Quem escolhe o período | O próprio Workflow, pelo `watermark.json` + `HEAD` na TLC | Quem chamou |
+| Quem escolhe o período | O próprio Workflow, pelo `watermark.json` + `GET` de 1 byte na TLC | Quem chamou |
 | Mexe no watermark? | Sim, só no fim e só com sucesso | **Nunca** |
 | Limite por execução | 6 meses | 12 meses |
 
@@ -45,7 +45,7 @@ flowchart TD
     V -- "Com início e fim (Manual)" --> MN["Modo Manual: valida datas\n(≥ 2011-01 e ≤ 12 meses)"]
     V -- "Formato inválido / chave errada" --> X1["Erro: entrada recusada\n(não mexe no watermark)"]
 
-    AG --> HD["Confere na TLC (HEAD) mês a mês\n(até 6 meses; para no 1º ausente)"]
+    AG --> HD["Confere na TLC (GET de 1 byte) mês a mês\n(até 6 meses; para no 1º ausente)"]
     HD --> Q{"Há mês novo\npublicado?"}
     Q -- "Não" --> FIM0["Encerra sem custo\n(0 s de Job · 0 B no BigQuery)"]
     Q -- "Sim" --> JOB
@@ -97,13 +97,13 @@ A regra é: **nada ambíguo cai no modo agendado**, porque é o único que mexe 
 - **No máximo 6 meses por lote** (l. 302–306): se o pipeline ficou parado um ano, ele recupera em execuções sucessivas, sem estourar a cota num dia só.
 - Para no **primeiro mês ainda não publicado** (l. 325–328). A TLC publica em ordem, então o lote é sempre contíguo: `[inicio, fim]` sem buracos.
 
-**`HEAD` na TLC com retry** (`mes_publicado` + `repetir_head`, l. 350–390):
+**`GET` de 1 byte na TLC com retry** (`mes_publicado` + `repetir_conferencia`):
 
-- Um `HEAD` no parquet do CloudFront: confere sem baixar.
+- Um `GET` com `Range: bytes=0-0` (e `User-Agent: Mozilla/5.0`) no parquet do CloudFront: responde `206` em ~0,5 s e confere sem baixar. **Não é `HEAD`:** no Cloud Workflows, o `HEAD` ao CloudFront da TLC falha com `SystemError: an internal I/O error has occurred` (reproduzido na GCP). `200`/`206` = publicado, porque o `http.request` só levanta erro em `>= 400`.
 - **Repete** (até 3 vezes, backoff de 2 s a 8 s) em erro de rede (sem `code`), **403**, **429** e **5xx**. O 403 entra porque o CloudFront da TLC responde 403 também para rate limit, não só para arquivo inexistente.
 - Depois das tentativas: **403/404 = ainda não publicado** (`false`, encerra a varredura); qualquer outro erro **falha o Workflow**, em vez de concluir "não há mês novo" por engano.
 
-**Curto-circuito FinOps** (`curto_circuito`, l. 148–163): se `quantidade == 0`, o Workflow termina em `SUCCEEDED` com `status: "sem_meses_novos"`, **antes** do job e do Dataform. Custo da semana sem mês novo: alguns passos do Workflows e alguns `HEAD`. **0 s de container e 0 B no BigQuery.**
+**Curto-circuito FinOps** (`curto_circuito`, l. 148–163): se `quantidade == 0`, o Workflow termina em `SUCCEEDED` com `status: "sem_meses_novos"`, **antes** do job e do Dataform. Custo da semana sem mês novo: alguns passos do Workflows e alguns `GET` de 1 byte. **0 s de container e 0 B no BigQuery.**
 
 **Two-phase commit** (`avancar_watermark`, l. 253–261, e `gravar_watermark`, l. 524–549):
 
