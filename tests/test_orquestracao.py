@@ -58,7 +58,8 @@ def passos(no: object) -> dict[str, dict]:
 class GcpFake:
     """TLC, Dataform e Cloud Run de mentira. Anota as chamadas em `chamadas`.
 
-    `tlc`: {mês: [códigos do HEAD]}; o último código se repete. Mês ausente responde 404.
+    `tlc`: {mês: [códigos da conferência]}; o último se repete. Mês ausente responde 404.
+    `requisicoes_tlc`: (método, headers) de cada conferência na TLC.
     `dataform`: estado final da invocação, ou lista de respostas do GET (a última se repete;
     None = sem a chave "state", como o proto3 manda o enum 0). `acoes`: o que o :query lista.
     """
@@ -71,6 +72,7 @@ class GcpFake:
         self.acoes: list[dict] = []
         self.job_ok = True
         self.chamadas: list[tuple] = []
+        self.requisicoes_tlc: list[tuple] = []
         self.logs: list = []
         self.esperas = 0
 
@@ -103,10 +105,11 @@ class GcpFake:
             return {"name": nome, "completionTime": "t", "succeededCount": 1, "taskCount": 1}
         return {"name": nome, "completionTime": "t", "failedCount": 1, "taskCount": 1}
 
-    def http(self, metodo, url, corpo, query):
+    def http(self, metodo, url, corpo, query, headers=None):
         if url.startswith(TLC):
             mes = url.removeprefix(TLC).removesuffix(".parquet")
-            self.chamadas.append(("head", mes))
+            self.chamadas.append(("tlc", mes))
+            self.requisicoes_tlc.append((metodo, headers))
             fila = self.tlc.get(mes, [404])
             return (fila.pop(0) if len(fila) > 1 else fila[0]), None
         if url.endswith("/workspaces/estado-scheduler"):
@@ -162,8 +165,8 @@ def test_agendado_sem_meses_novos_encerra_antes_do_job_e_do_dataform():
     assert fake.tipos("job") == [] and fake.tipos("compilar") == [] and fake.tipos("invocar") == []
     assert fake.tipos("gravar_watermark") == []
     assert {"mensagem": "sem_meses_novos", "ultimo_mes": "2026-09"} in fake.logs
-    # 403 persistente: 1 HEAD + 3 tentativas, e a varredura para no 1º mês ausente (não vê 11).
-    assert fake.tipos("head") == [("head", "2026-10")] * 4
+    # 403 persistente: 1 consulta + 3 tentativas, e a varredura para no 1º mês ausente (não vê 11).
+    assert fake.tipos("tlc") == [("tlc", "2026-10")] * 4
 
 
 def test_agendado_com_um_mes_novo_processa_e_avanca_o_watermark():
@@ -242,7 +245,7 @@ def test_falha_no_job_nao_chama_o_dataform_nem_avanca_o_watermark():
     assert fake.tipos("compilar") == [] and fake.watermark == "2026-09"
 
 
-def test_403_passageiro_no_head_e_repetido_antes_de_concluir():
+def test_403_passageiro_na_conferencia_e_repetido_antes_de_concluir():
     """Protege contra um rate limit do CloudFront ser lido como "mês não publicado"."""
     fake = GcpFake(watermark="2026-09", tlc={"2026-10": [403, 200], "2026-11": [404]})
 
@@ -251,7 +254,7 @@ def test_403_passageiro_no_head_e_repetido_antes_de_concluir():
     assert fake.watermark == "2026-10"
 
 
-def test_5xx_persistente_no_head_falha_o_workflow():
+def test_5xx_persistente_na_conferencia_falha_o_workflow():
     """Protege contra uma TLC fora do ar ser lida como "nada publicado" (sucesso falso)."""
     fake = GcpFake(watermark="2026-09", tlc={"2026-10": [503]})
 
@@ -270,7 +273,7 @@ def test_agendado_processa_no_maximo_6_meses_por_execucao():
 
     assert fake.env_do_job() == {"INGESTAO_INICIO": "2026-02", "INGESTAO_FIM": "2026-07"}
     assert fake.watermark == "2026-07"
-    assert len(fake.tipos("head")) == 6  # nem consulta além do limite
+    assert len(fake.tipos("tlc")) == 6  # nem consulta além do limite
 
 
 def test_sem_watermark_usa_o_inicial_e_cria_o_workspace_de_estado():
@@ -283,15 +286,27 @@ def test_sem_watermark_usa_o_inicial_e_cria_o_workspace_de_estado():
     assert fake.watermark == "2026-10"  # WATERMARK_INICIAL = 2026-09, + 1 mês
 
 
+def test_conferencia_na_tlc_e_get_de_1_byte_e_206_conta_como_publicado():
+    """Protege contra voltar ao HEAD, que o CloudFront derruba no Workflows (I/O error)."""
+    fake = GcpFake(watermark="2026-09", tlc={"2026-10": [206], "2026-11": [404]})
+
+    rodar({}, fake)
+
+    assert fake.env_do_job() == {"INGESTAO_INICIO": "2026-10", "INGESTAO_FIM": "2026-10"}
+    # Só o 1º byte do parquet: confere a existência sem baixar o arquivo.
+    get_de_1_byte = ("GET", {"Range": "bytes=0-0", "User-Agent": "Mozilla/5.0"})
+    assert fake.requisicoes_tlc == [get_de_1_byte, get_de_1_byte]
+
+
 @pytest.mark.parametrize("watermark", ["2026-11", "2027-01"])  # em dia, e à frente do relógio
 def test_agendado_sem_candidatos_nem_consulta_a_tlc(watermark):
-    """Protege contra fazer HEAD (ou pior, rodar o job) quando não há mês a procurar."""
+    """Protege contra consultar a TLC (ou pior, rodar o job) quando não há mês a procurar."""
     fake = GcpFake(watermark=watermark)
 
     resultado = rodar({}, fake)
 
     assert resultado["status"] == "sem_meses_novos"
-    assert fake.tipos("head") == [] and fake.tipos("job") == []
+    assert fake.tipos("tlc") == [] and fake.tipos("job") == []
 
 
 def test_agendado_atravessa_a_virada_do_ano():
@@ -330,7 +345,7 @@ def test_watermark_invalido_falha_sem_rodar_nada(watermark, mensagem):
     with pytest.raises(ErroWorkflow, match=mensagem):
         rodar({}, fake)
 
-    assert fake.tipos("head") == [] and fake.tipos("job") == []
+    assert fake.tipos("tlc") == [] and fake.tipos("job") == []
 
 
 # --- comportamento: modo manual ({"inicio", "fim"}) ------------------------------------
@@ -344,7 +359,7 @@ def test_backfill_manual_esparso_nao_le_nem_grava_o_watermark():
 
     assert fake.env_do_job() == {"INGESTAO_INICIO": "2015-01", "INGESTAO_FIM": "2015-03"}
     assert fake.compilacao()["gitCommitish"] == "main"
-    for tipo in ("workspace", "ler_watermark", "gravar_watermark", "head"):
+    for tipo in ("workspace", "ler_watermark", "gravar_watermark", "tlc"):
         assert fake.tipos(tipo) == [], tipo
     assert fake.watermark == "2026-09" and resultado["modo"] == "manual"
 
